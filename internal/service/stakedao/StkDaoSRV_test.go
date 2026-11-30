@@ -3,12 +3,18 @@ package stakedao
 import (
 	"ABIevm/internal/service/prices"
 	dto "ABIevm/internal/service/stakedao/dto"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/shopspring/decimal"
+	"io"
 	"math"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"sort"
@@ -3015,5 +3021,495 @@ func TestBOLDCapitalReadsBoundedVaultHistoryAndRejectsConflicts(t *testing.T) {
 	resume.Topics[2] = common.HexToHash("0x456")
 	if _, err := decodeBOLDAssetEvent(resume, vault, resume.BlockNumber, resume.BlockNumber); err == nil {
 		t.Fatal("non-1:1 ordinary deposit accepted")
+	}
+}
+
+// An ordered, mixed-token tree fixture also covers odd-leaf promotion. The
+// pre-existing BOLD-only proof helper intentionally rejects non-BOLD tokens.
+type boldTreeLeafFixture struct {
+	Account, Token common.Address
+	Amount         string
+}
+
+func boldTreeFixture(t *testing.T, entries []boldTreeLeafFixture) ([]byte, common.Hash) {
+	t.Helper()
+	leaves := []common.Hash{}
+	for _, e := range entries {
+		n, ok := new(big.Int).SetString(e.Amount, 10)
+		if !ok {
+			t.Fatal("bad fixture amount")
+		}
+		encoded := append(common.LeftPadBytes(e.Account.Bytes(), 32), common.LeftPadBytes(e.Token.Bytes(), 32)...)
+		encoded = append(encoded, common.LeftPadBytes(n.Bytes(), 32)...)
+		leaves = append(leaves, crypto.Keccak256Hash(crypto.Keccak256(encoded)))
+	}
+	levels := [][]common.Hash{leaves}
+	for len(levels[len(levels)-1]) > 1 {
+		row := levels[len(levels)-1]
+		next := []common.Hash{}
+		for i := 0; i < len(row); i += 2 {
+			if i+1 == len(row) {
+				next = append(next, row[i])
+				continue
+			}
+			a, b := row[i], row[i+1]
+			if bytes.Compare(a[:], b[:]) > 0 {
+				a, b = b, a
+			}
+			next = append(next, crypto.Keccak256Hash(a[:], b[:]))
+		}
+		levels = append(levels, next)
+	}
+	root := levels[len(levels)-1][0]
+	var out bytes.Buffer
+	out.WriteString(`{"merkleRoot":"` + root.Hex() + `","claims":{`)
+	for i := 0; i < len(entries); {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		account := entries[i].Account
+		out.WriteString(`"` + account.Hex() + `":{"tokens":{`)
+		first := true
+		for i < len(entries) && entries[i].Account == account {
+			if !first {
+				out.WriteByte(',')
+			}
+			first = false
+			path := []common.Hash{}
+			position := i
+			for _, row := range levels[:len(levels)-1] {
+				sibling := position ^ 1
+				if sibling < len(row) {
+					path = append(path, row[sibling])
+				}
+				position /= 2
+			}
+			raw, _ := json.Marshal(boldClaim{Amount: entries[i].Amount, Proof: path})
+			out.WriteString(`"` + entries[i].Token.Hex() + `":`)
+			out.Write(raw)
+			i++
+		}
+		out.WriteString(`}}`)
+	}
+	out.WriteString(`}}`)
+	return out.Bytes(), root
+}
+func TestBOLDAutomaticTreeRequiresCompleteOrderedDataAndDeltas(t *testing.T) {
+	a, b, other := common.HexToAddress("0x11"), common.HexToAddress("0x22"), common.HexToAddress("0x33")
+	beforeRaw, _ := boldTreeFixture(t, []boldTreeLeafFixture{{a, boldRouteToken, "100"}, {a, other, "99"}, {b, boldRouteToken, "200"}})
+	afterRaw, _ := boldTreeFixture(t, []boldTreeLeafFixture{{a, boldRouteToken, "110"}, {a, other, "99"}, {b, boldRouteToken, "220"}})
+	before, err := decodeBOLDTree(beforeRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := decodeBOLDTree(afterRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dist boldDistribution
+	if json.Unmarshal([]byte(`{"incentives":[{"token":{"address":"`+boldRouteToken.Hex()+`","decimals":18},"distribution":{"amountToDistribute":"30"},"users":[{"user":"`+a.Hex()+`","amount":"10"},{"user":"`+b.Hex()+`","amount":"20"}]}]}`), &dist) != nil {
+		t.Fatal("invalid fixture")
+	}
+	if err := verifyBOLDRoundDelta(before, after, &dist); err != nil {
+		t.Fatal(err)
+	}
+	dist.Incentives[0].Users[0].Amount = "9"
+	if err := verifyBOLDRoundDelta(before, after, &dist); err == nil {
+		t.Fatal("incorrect campaign attribution accepted")
+	}
+	// Removing the unrelated-token leaf preserves all BOLD inclusion proofs;
+	// rebuilding the entire tree must still catch the incomplete baseline.
+	var missing map[string]json.RawMessage
+	_ = json.Unmarshal(beforeRaw, &missing)
+	var claims map[string]struct {
+		Tokens map[string]boldClaim `json:"tokens"`
+	}
+	_ = json.Unmarshal(missing["claims"], &claims)
+	delete(claims[a.Hex()].Tokens, other.Hex())
+	missing["claims"], _ = json.Marshal(claims)
+	raw, _ := json.Marshal(missing)
+	if _, err := decodeBOLDTree(raw); err == nil {
+		t.Fatal("incomplete tree accepted using valid inclusion proofs")
+	}
+	for _, raw := range []string{`{"a":1,"a":2}`, `{"a":{"b":1,"b":2}}`, `{} {}`, `[1,]`} {
+		if validateBOLDJSON([]byte(raw)) == nil {
+			t.Fatalf("ambiguous JSON accepted: %s", raw)
+		}
+	}
+	if err := validateBOLDJSON(beforeRaw); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type boldHTTPFixtureTransport struct {
+	handler http.Handler
+	mu      sync.Mutex
+	paths   []string
+}
+
+func (f *boldHTTPFixtureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host != "raw.githubusercontent.com" {
+		return nil, errors.New("unexpected publication host")
+	}
+	f.mu.Lock()
+	f.paths = append(f.paths, req.URL.Path)
+	f.mu.Unlock()
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	return rec.Result(), nil
+}
+
+type boldAutoRPCFixture struct {
+	*boldHistoricalRPCFixture
+	head             uint64
+	parent, active   common.Hash
+	publicationBlock uint64
+	queries          []ethereum.FilterQuery
+	rootReads        int
+}
+
+func (f *boldAutoRPCFixture) HeaderByNumber(ctx context.Context, n *big.Int) (*types.Header, error) {
+	if n != nil && n.Int64() == -3 {
+		return f.boldHistoricalRPCFixture.HeaderByNumber(ctx, new(big.Int).SetUint64(f.head))
+	}
+	return f.boldHistoricalRPCFixture.HeaderByNumber(ctx, n)
+}
+func (f *boldAutoRPCFixture) CallContract(ctx context.Context, msg ethereum.CallMsg, b *big.Int) ([]byte, error) {
+	if b == nil || msg.To == nil {
+		return nil, errors.New("fixture needs explicit block")
+	}
+	a, _ := abi.JSON(strings.NewReader(boldCampaignResearchABI))
+	root := f.active
+	if b.Uint64() <= f.publicationBlock {
+		root = f.parent
+	}
+	if *msg.To == boldCampaignDistributor && bytes.Equal(msg.Data, a.Methods["root"].ID) {
+		f.rootReads++
+		return a.Methods["root"].Outputs.Pack([32]byte(root))
+	}
+	if *msg.To == stakeDAOMulticallAddress {
+		ma, _ := abi.JSON(strings.NewReader(stakeDAOMulticallABI))
+		values, err := ma.Methods["aggregate3"].Inputs.Unpack(msg.Data[4:])
+		if err != nil {
+			return nil, err
+		}
+		calls := *abi.ConvertType(values[0], new([]multicallInput)).(*[]multicallInput)
+		if len(calls) == 1 && calls[0].Target == boldCampaignDistributor && bytes.Equal(calls[0].CallData, a.Methods["root"].ID) {
+			out, _ := a.Methods["root"].Outputs.Pack([32]byte(root))
+			return ma.Methods["aggregate3"].Outputs.Pack([]multicallOutput{{Success: true, ReturnData: out}})
+		}
+	}
+	previous := f.boldInspectorFixture.snapshot
+	f.boldInspectorFixture.snapshot = b.Uint64()
+	defer func() { f.boldInspectorFixture.snapshot = previous }()
+	f.boldInspectorFixture.root = f.active
+	return f.boldHistoricalRPCFixture.CallContract(ctx, msg, b)
+}
+func (f *boldAutoRPCFixture) FilterLogs(ctx context.Context, q ethereum.FilterQuery) ([]types.Log, error) {
+	f.queries = append(f.queries, q)
+	return f.boldHistoricalRPCFixture.FilterLogs(ctx, q)
+}
+
+// The real discovery inspector, publisher validation, ContractSource pricing,
+// event capital replay and queue all execute here; only RPC/HTTP transports are
+// local. Failed price reads must not lose already-verified publication data.
+func TestBOLDAutomationDiscoversVerifiesRetriesAndResumes(t *testing.T) {
+	t.Setenv("STAKEDAO_BOLD_START_BLOCK", "26450710")
+	base := newBoldInspectorFixture(t)
+	base.snapshot = 26456929
+	f := &boldAutoRPCFixture{boldHistoricalRPCFixture: &boldHistoricalRPCFixture{boldInspectorFixture: base}, head: 26456000, publicationBlock: 26450788}
+	h, _ := f.HeaderByNumber(context.Background(), base.receipt.BlockNumber)
+	base.receipt.BlockHash = h.Hash()
+	for _, l := range base.receipt.Logs {
+		l.BlockHash = h.Hash()
+	}
+	_, c := boldReviewedTestReport(t)
+	c.CreationBlock = 26450710
+	funded, _ := boldPublicationUint(c.AmountRaw)
+	rate := new(big.Int).Div(funded, new(big.Int).SetUint64(c.End-c.Start))
+	amount := new(big.Int).Mul(rate, new(big.Int).SetUint64(c.End-c.Start))
+	first := new(big.Int).Div(new(big.Int).Mul(amount, big.NewInt(2)), big.NewInt(3))
+	second := new(big.Int).Sub(amount, first)
+	a, b, other := common.HexToAddress("0x11"), common.HexToAddress("0x22"), common.HexToAddress("0x33")
+	beforeRaw, parent := boldTreeFixture(t, []boldTreeLeafFixture{{a, boldRouteToken, "1000"}, {a, other, "77"}, {b, boldRouteToken, "1000"}})
+	afterRaw, active := boldTreeFixture(t, []boldTreeLeafFixture{{a, boldRouteToken, new(big.Int).Add(first, big.NewInt(1000)).String()}, {a, other, "77"}, {b, boldRouteToken, new(big.Int).Add(second, big.NewInt(1000)).String()}})
+	f.parent, f.active = parent, active
+	beforeHeader, _ := f.HeaderByNumber(context.Background(), big.NewInt(26448000))
+	pubHeader, _ := f.HeaderByNumber(context.Background(), big.NewInt(26450788))
+	nextHeader, _ := f.HeaderByNumber(context.Background(), big.NewInt(26452000))
+	rounds := []boldRound{{Timestamp: beforeHeader.Time, Block: 26448000, Sent: true}, {Timestamp: pubHeader.Time, Block: 26450788, Sent: true}, {Timestamp: nextHeader.Time, Block: 26452000, Sent: true}}
+	index, _ := json.Marshal(rounds)
+	gauge, _ := json.Marshal(map[string]interface{}{"vault": boldDBTestVault(), "windows": []interface{}{map[string]interface{}{"incentiveId": c.ID, "startTimestamp": c.Start, "endTimestamp": c.End, "holders": []interface{}{map[string]interface{}{"user": a, "weight": "2"}, map[string]interface{}{"user": b, "weight": "1"}}}}})
+	dist, _ := json.Marshal(map[string]interface{}{"blockNumber": uint64(26450788), "timestamp": pubHeader.Time, "incentives": []interface{}{map[string]interface{}{"vault": boldDBTestVault(), "token": map[string]interface{}{"address": boldRouteToken, "decimals": 18}, "distribution": map[string]interface{}{"incentiveId": c.ID, "incentivePerSecond": rate.String(), "amountToDistribute": amount.String()}, "users": []boldUser{{User: a, Balance: "2", Amount: first.String()}, {User: b, Balance: "1", Amount: second.String()}}}}})
+	artifacts := map[string][]byte{"data/distribution.json": index, boldRoundPath(beforeHeader.Time, "merkle.json"): beforeRaw, boldRoundPath(pubHeader.Time, "merkle.json"): afterRaw, boldRoundPath(pubHeader.Time, "distribution.json"): dist, boldRoundPath(pubHeader.Time, "gauges/"+boldDBTestVault().Hex()+".json"): gauge}
+	transport := &boldHTTPFixtureTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/stake-dao/merkl-toolkit/main/")
+		if raw, ok := artifacts[path]; ok {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(raw)
+		} else {
+			w.WriteHeader(404)
+		}
+	})}
+	store := newBOLDMemoryStore()
+	makeWorker := func() *BOLDAutomation {
+		worker := NewBOLDAutomation(store)
+		worker.readers = func(context.Context) (BOLDCampaignStateReader, BOLDCampaignLogReader, func(), error) {
+			return f, f, func() {}, nil
+		}
+		worker.source = func() *boldPublicationSource {
+			s := newBOLDPublicationSource()
+			s.client = &http.Client{Transport: transport}
+			return s
+		}
+		return worker
+	}
+	worker := makeWorker()
+	f.priceMode = "stale"
+	report, err := worker.Refresh(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Root != active || !report.CaughtUp || report.Cursor.Block != 26456000 || len(report.Results) != 2 {
+		t.Fatalf("discovery did not persist: %+v", report)
+	}
+	if store.results[c.ID].Campaign.HistoricalAPR != nil || store.results[c.ID].Campaign.Allocation == nil || store.results[c.ID].Campaign.Allocation.Publication == nil || len(store.publications[c.ID]) == 0 {
+		t.Fatal("price failure erased verified publication")
+	}
+	previousRequests := len(transport.paths)
+	if _, err := worker.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(transport.paths) != previousRequests {
+		t.Fatal("immediate refresh bypassed retry backoff")
+	}
+	f.queries = nil
+	f.priceMode = ""
+	f.head = 26456929
+	worker = makeWorker() // same store, new worker: exercises restart/resume
+	worker.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	report, err = worker.Refresh(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.RootChanged || report.Cursor.Block != 26456929 {
+		t.Fatal("unchanged root stopped incremental discovery")
+	}
+	if len(f.queries) == 0 || f.queries[0].FromBlock.Uint64() != 26456001 {
+		t.Fatalf("restart rescanned old blocks %+v", f.queries)
+	}
+	result := store.results[c.ID]
+	if result.Campaign.HistoricalAPR == nil || result.Root != active || result.SnapshotBlock != 26452000 || result.Campaign.Allocation.Valuation.AssetHistory.Status != "reconciled" {
+		t.Fatalf("automatic valuation failed %+v", result.Campaign)
+	}
+	for _, path := range transport.paths[previousRequests:] {
+		if strings.HasSuffix(path, "merkle.json") {
+			t.Fatal("verified publication trees downloaded again")
+		}
+	}
+	if len(store.results[2594].Campaign.Reasons) == 0 || store.results[2594].Campaign.HistoricalAPR != nil {
+		t.Fatal("missing campaign publication fabricated APR")
+	}
+	// Prove the lease and worker single-flight reject overlapping execution.
+	lease, err := store.AcquireBOLD(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worker.Refresh(context.Background()); !errors.Is(err, ErrBOLDAutoBusy) {
+		t.Fatal("concurrent lease accepted")
+	}
+	_ = lease.Close()
+	worker.tick.Lock()
+	if _, err := worker.Refresh(context.Background()); !errors.Is(err, ErrBOLDAutoBusy) {
+		t.Fatal("concurrent refresh accepted")
+	}
+	worker.tick.Unlock()
+	// A previous finalized observation may be newer than the discovery cursor
+	// during backfill. Its reorg must invalidate cached APR/publication data too.
+	cursorHeader, _ := f.HeaderByNumber(context.Background(), big.NewInt(26456000))
+	store.report.Cursor = &BOLDAutoCheckpoint{Block: 26456000, Hash: cursorHeader.Hash()}
+	store.report.SnapshotHash = common.HexToHash("0xbad")
+	worker.source = func() *boldPublicationSource {
+		s := newBOLDPublicationSource()
+		s.client = &http.Client{Transport: &boldHTTPFixtureTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) })}}
+		return s
+	}
+	report, err = worker.Refresh(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(store.publications) != 0 || store.results[c.ID].Campaign.HistoricalAPR != nil || !strings.Contains(strings.Join(report.Reasons, ","), "reorg") {
+		t.Fatal("orphaned historical evidence survived reorg")
+	}
+}
+func boldDBTestVault() common.Address {
+	return common.HexToAddress("0x543d3ee7cfa494e8ffcc18364d130c8eed4b90ad")
+}
+
+func TestBOLDPublicationDownloadsAreBoundedAndErrorsAreSafe(t *testing.T) {
+	for _, mode := range []string{"budget", "oversize", "duplicates", "provider_error", "missing"} {
+		t.Run(mode, func(t *testing.T) {
+			source := newBOLDPublicationSource()
+			source.client = &http.Client{Transport: &boldHTTPFixtureTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch mode {
+				case "oversize":
+					_, _ = io.WriteString(w, strings.Repeat(" ", 8<<20+1))
+				case "duplicates":
+					_, _ = io.WriteString(w, `{"root":1,"root":2}`)
+				case "missing":
+					w.WriteHeader(404)
+				default:
+					w.WriteHeader(500)
+					_, _ = io.WriteString(w, "https://rpc.invalid/secret")
+				}
+			})}}
+			if mode == "budget" {
+				source.requests = 96
+			}
+			if _, err := source.fetch(context.Background(), "data/distribution.json"); err == nil || strings.Contains(BOLDCampaignFailureReason(err), "secret") {
+				t.Fatalf("unsafe publication response %v", err)
+			}
+		})
+	}
+	// Every successful file carries its content digest, even though discovery
+	// follows the publisher's mutable index. Root/proof checks remain mandatory.
+	raw := []byte(`{"ok":true}`)
+	source := newBOLDPublicationSource()
+	source.client = &http.Client{Transport: &boldHTTPFixtureTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(raw) })}}
+	if _, err := source.fetch(context.Background(), "data/distribution.json"); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	if source.references["data/distribution.json"].SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatal("publication digest missing")
+	}
+	if _, err := source.fetch(context.Background(), "data/distribution.json"); err != nil || source.requests != 1 {
+		t.Fatal("unchanged artifact fetched twice in one cycle")
+	}
+}
+
+func TestBOLDPollingConfigAndCancelledWorker(t *testing.T) {
+	for _, text := range []string{"1h", "24h", "10m", "invalid"} {
+		t.Run(text, func(t *testing.T) {
+			t.Setenv("STAKEDAO_BOLD_POLL_INTERVAL", text)
+			a := NewBOLDAutomation(nil)
+			valid := text == "1h" || text == "24h"
+			if valid != (a.configErr == nil) {
+				t.Fatal("invalid polling configuration accepted")
+			}
+			if !valid {
+				_, err := a.Refresh(context.Background())
+				if err == nil || a.Status().Status != "unavailable" {
+					t.Fatal("invalid interval performed RPC")
+				}
+			}
+		})
+	}
+	t.Setenv("STAKEDAO_BOLD_POLL_INTERVAL", "1h")
+	t.Setenv("STAKEDAO_ETHEREUM_RPC_URL", "https://must-not-connect.invalid")
+	a := NewBOLDAutomation(nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan struct{})
+	go func() { a.Run(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("cancelled scheduler did not stop")
+	}
+}
+
+func TestBOLDAutomationStopsInFlightAndNewRootUnblocksRetry(t *testing.T) {
+	t.Setenv("STAKEDAO_ETHEREUM_RPC_URL", "https://must-not-connect.invalid")
+	t.Setenv("STAKEDAO_BOLD_POLL_INTERVAL", "1h")
+	a := NewBOLDAutomation(nil)
+	started := make(chan struct{})
+	a.readers = func(ctx context.Context) (BOLDCampaignStateReader, BOLDCampaignLogReader, func(), error) {
+		close(started)
+		<-ctx.Done()
+		return nil, nil, nil, ctx.Err()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.Run(ctx); close(done) }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("worker did not start")
+	}
+	if !a.Status().Running {
+		cancel()
+		t.Fatal("in-flight state not visible")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("shutdown left a running worker")
+	}
+	if a.Status().Running {
+		t.Fatal("running flag not reset")
+	}
+	store := newBOLDMemoryStore()
+	session, err := store.AcquireBOLD(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	_ = session.Save(context.Background(), &BOLDAutoReport{DiscoveryStartBlock: 1})
+	c := BOLDCampaignRecord{ID: 1, CreationBlock: 1, End: 100}
+	_ = session.SaveDiscovery(context.Background(), 1, RegistryCheckpoint{Block: 1, Hash: common.HexToHash("0x1")}, []BOLDCampaignRecord{c})
+	root := common.HexToHash("0xab")
+	_ = session.SaveResult(context.Background(), BOLDAutoResult{Campaign: c, AttemptRoot: root, RetryAfter: 2000})
+	pending, _ := session.Pending(context.Background(), 1000, 1000, root, 2)
+	if len(pending) != 0 {
+		t.Fatal("backoff ignored")
+	}
+	pending, _ = session.Pending(context.Background(), 1000, 1000, common.HexToHash("0xcd"), 2)
+	if len(pending) != 1 {
+		t.Fatal("new root did not unblock pending publication")
+	}
+}
+
+func TestBOLDProviderRejectsUnconfirmedTargetAndParentRoots(t *testing.T) {
+	r, c := boldReviewedTestReport(t)
+	c.CreationBlock = 26450710
+	funded, _ := boldPublicationUint(c.AmountRaw)
+	net := new(big.Int).Mul(new(big.Int).Div(funded, new(big.Int).SetUint64(c.End-c.Start)), new(big.Int).SetUint64(c.End-c.Start))
+	account := common.HexToAddress("0x11")
+	treeRaw, root := boldTreeFixture(t, []boldTreeLeafFixture{{account, boldRouteToken, net.String()}})
+	tree, err := decodeBOLDTree(treeRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := newBoldInspectorFixture(t)
+	f := &boldAutoRPCFixture{boldHistoricalRPCFixture: &boldHistoricalRPCFixture{boldInspectorFixture: base}, head: 26456929, publicationBlock: 26450788, parent: common.HexToHash("0xab"), active: root}
+	h, _ := f.HeaderByNumber(context.Background(), big.NewInt(26450788))
+	bundle := &boldAutomaticAllocation{Version: 1, CampaignID: c.ID, Start: c.Start, End: c.End, FundedRaw: c.AmountRaw, AllocatedRaw: net.String(), Root: root, Snapshot: 26456929, Windows: []boldAllocationWindow{{Start: c.Start, End: c.End, Block: 26450788, Timestamp: h.Time, ParentRoot: f.parent, Amount: net.String(), Users: []boldUser{{User: account, Balance: "1", Amount: net.String()}}}}, Proofs: []boldAllocationProof{{Account: account, Amount: net.String(), Proof: tree.BOLD[account].Proof}}, Sources: []BOLDPublicationArtifact{{URL: boldArtifactBase + "data/distribution.json", SHA256: strings.Repeat("0", 64)}}}
+	r.Root = root
+	r.BlockNumber = bundle.Snapshot
+	for _, mode := range []string{"good", "wrong_target", "wrong_parent"} {
+		t.Run(mode, func(t *testing.T) {
+			report := r
+			f.parent = bundle.Windows[0].ParentRoot
+			if mode == "wrong_parent" {
+				f.parent = common.HexToHash("0xcd")
+			}
+			if mode == "wrong_target" {
+				report.Root = common.HexToHash("0xef")
+			}
+			run := &boldResearchRun{owner: NewBOLDCampaignInspector(f, f, nil), report: &report, anchors: map[uint64]common.Hash{}}
+			e, err := bundle.provider(context.Background(), run, report, c)
+			if mode == "good" {
+				if err != nil || e.Publication == nil {
+					t.Fatal("confirmed publication rejected", err)
+				}
+			} else {
+				if err == nil || e.Publication != nil {
+					t.Fatal("unconfirmed root exposed allocation")
+				}
+			}
+		})
 	}
 }

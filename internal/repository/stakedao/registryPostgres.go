@@ -4,6 +4,8 @@ package stakedao
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"math"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -515,4 +518,234 @@ func (s *swapSession) Swaps(ctx context.Context, from, to uint64) ([]types.Log, 
 		}
 	}
 	return result, storageError(rows.Err())
+}
+
+// BOLD uses this same pool. Missing 000003 disables only the optional BOLD
+// worker; legacy registry and swap startup validation remain unchanged.
+var boldDBDistributor = common.HexToAddress("0xd4898a378ea555595c4e7dbde722b134a3f346d1")
+var boldDBVault = common.HexToAddress("0x543d3ee7cfa494e8ffcc18364d130c8eed4b90ad")
+
+const boldDBLock = "stakedao:bold:1:d4898a378ea555595c4e7dbde722b134a3f346d1:543d3ee7cfa494e8ffcc18364d130c8eed4b90ad"
+
+type boldPostgresSession struct{ conn *pgxpool.Conn }
+
+func (r *RegistryPostgres) AcquireBOLD(ctx context.Context) (service.BOLDAutoSession, error) {
+	conn, err := r.pool.Acquire(ctx)
+	if err != nil {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	var locked bool
+	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1,0))`, boldDBLock).Scan(&locked); err != nil {
+		_ = conn.Hijack().Close(context.Background())
+		return nil, service.ErrBOLDAutoStorage
+	}
+	if !locked {
+		conn.Release()
+		return nil, service.ErrBOLDAutoBusy
+	}
+	session := &boldPostgresSession{conn: conn}
+	_, err = conn.Exec(ctx, `SELECT s.version,s.cursor_hash,c.result,c.retry_after,c.attempt_root,p.sha256 FROM stakedao_bold_state s
+ LEFT JOIN stakedao_bold_campaigns c USING(chain_id,distributor,vault)
+ LEFT JOIN stakedao_bold_publications p USING(chain_id,distributor,vault,campaign_id) LIMIT 0`)
+	if err != nil {
+		_ = session.Close()
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "42703") {
+			return nil, service.ErrBOLDAutoSchema
+		}
+		return nil, service.ErrBOLDAutoStorage
+	}
+	return session, nil
+}
+func (s *boldPostgresSession) Close() error {
+	if s.conn == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var unlocked bool
+	err := s.conn.QueryRow(ctx, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, boldDBLock).Scan(&unlocked)
+	if err != nil || !unlocked {
+		_ = s.conn.Hijack().Close(ctx)
+	} else {
+		s.conn.Release()
+	}
+	s.conn = nil
+	return err
+}
+func (s *boldPostgresSession) Load(ctx context.Context) (*service.BOLDAutoReport, error) {
+	var raw, hash []byte
+	var version int
+	var start int64
+	var cursor *int64
+	err := s.conn.QueryRow(ctx, `SELECT version,start_block,cursor_block,cursor_hash,report FROM stakedao_bold_state WHERE chain_id=1 AND distributor=$1 AND vault=$2`, boldDBDistributor.Bytes(), boldDBVault.Bytes()).Scan(&version, &start, &cursor, &hash, &raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil || version != 1 {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	var r service.BOLDAutoReport
+	if json.Unmarshal(raw, &r) != nil {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	r.DiscoveryStartBlock = uint64(start)
+	r.Cursor = nil
+	if cursor != nil {
+		if *cursor < start || len(hash) != 32 {
+			return nil, service.ErrBOLDAutoStorage
+		}
+		r.Cursor = &service.BOLDAutoCheckpoint{Block: uint64(*cursor), Hash: common.BytesToHash(hash)}
+	}
+	return &r, nil
+}
+func (s *boldPostgresSession) Save(ctx context.Context, r *service.BOLDAutoReport) error {
+	// A failed first RPC/config check has no discovery start yet; do not invent a
+	// persistent stream at block zero. Its diagnostic remains in worker memory.
+	if r.DiscoveryStartBlock == 0 {
+		return nil
+	}
+	if r.DiscoveryStartBlock > math.MaxInt64 {
+		return service.ErrBOLDAutoStorage
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return service.ErrBOLDAutoStorage
+	}
+	tag, err := s.conn.Exec(ctx, `INSERT INTO stakedao_bold_state(chain_id,distributor,vault,version,start_block,report) VALUES(1,$1,$2,1,$3,$4)
+ ON CONFLICT(chain_id,distributor,vault) DO UPDATE SET report=excluded.report,updated_at=now() WHERE stakedao_bold_state.version=1 AND stakedao_bold_state.start_block=excluded.start_block`, boldDBDistributor.Bytes(), boldDBVault.Bytes(), int64(r.DiscoveryStartBlock), raw)
+	if err != nil || tag.RowsAffected() != 1 {
+		return service.ErrBOLDAutoStorage
+	}
+	return nil
+}
+func (s *boldPostgresSession) SaveDiscovery(ctx context.Context, from uint64, to service.RegistryCheckpoint, records []service.BOLDCampaignRecord) error {
+	state, err := s.Load(ctx)
+	if err != nil || state == nil {
+		return service.ErrBOLDAutoStorage
+	}
+	expected := state.DiscoveryStartBlock
+	if state.Cursor != nil {
+		expected = state.Cursor.Block + 1
+	}
+	if from != expected || to.Block < from || to.Block > math.MaxInt64 || to.Hash == (common.Hash{}) {
+		return service.ErrBOLDAutoStorage
+	}
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return service.ErrBOLDAutoStorage
+	}
+	defer rollback(tx)
+	for _, c := range records {
+		if c.ID > math.MaxInt64 || c.CreationBlock < from || c.CreationBlock > to.Block || c.End > math.MaxInt64 || c.FundingStatus != "verified_router_campaign_funding" {
+			return service.ErrBOLDAutoStorage
+		}
+		raw, e := json.Marshal(service.BOLDAutoResult{Campaign: c})
+		if e != nil {
+			return service.ErrBOLDAutoStorage
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO stakedao_bold_campaigns(chain_id,distributor,vault,campaign_id,creation_block,end_timestamp,result) VALUES(1,$1,$2,$3,$4,$5,$6) ON CONFLICT(chain_id,distributor,vault,campaign_id) DO NOTHING`, boldDBDistributor.Bytes(), boldDBVault.Bytes(), int64(c.ID), int64(c.CreationBlock), int64(c.End), raw)
+		if err != nil {
+			return service.ErrBOLDAutoStorage
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE stakedao_bold_state SET cursor_block=$3,cursor_hash=$4,updated_at=now() WHERE chain_id=1 AND distributor=$1 AND vault=$2`, boldDBDistributor.Bytes(), boldDBVault.Bytes(), int64(to.Block), to.Hash.Bytes())
+	if err != nil {
+		return service.ErrBOLDAutoStorage
+	}
+	if tx.Commit(ctx) != nil {
+		return service.ErrBOLDAutoStorage
+	}
+	return nil
+}
+func (s *boldPostgresSession) ResetDiscovery(ctx context.Context) error {
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return service.ErrBOLDAutoStorage
+	}
+	defer rollback(tx)
+	_, err = tx.Exec(ctx, `DELETE FROM stakedao_bold_campaigns WHERE chain_id=1 AND distributor=$1 AND vault=$2`, boldDBDistributor.Bytes(), boldDBVault.Bytes())
+	if err != nil {
+		return service.ErrBOLDAutoStorage
+	}
+	_, err = tx.Exec(ctx, `UPDATE stakedao_bold_state SET cursor_block=NULL,cursor_hash=NULL WHERE chain_id=1 AND distributor=$1 AND vault=$2`, boldDBDistributor.Bytes(), boldDBVault.Bytes())
+	if err != nil || tx.Commit(ctx) != nil {
+		return service.ErrBOLDAutoStorage
+	}
+	return nil
+}
+func (s *boldPostgresSession) readResults(ctx context.Context, query string, args ...interface{}) ([]service.BOLDAutoResult, error) {
+	rows, err := s.conn.Query(ctx, query, args...)
+	if err != nil {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	defer rows.Close()
+	out := []service.BOLDAutoResult{}
+	for rows.Next() {
+		var raw []byte
+		var r service.BOLDAutoResult
+		if rows.Scan(&raw) != nil || json.Unmarshal(raw, &r) != nil {
+			return nil, service.ErrBOLDAutoStorage
+		}
+		out = append(out, r)
+	}
+	if rows.Err() != nil {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	return out, nil
+}
+func (s *boldPostgresSession) Pending(ctx context.Context, timestamp uint64, now int64, root common.Hash, limit int) ([]service.BOLDAutoResult, error) {
+	if timestamp > math.MaxInt64 || limit < 1 || limit > 20 {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	return s.readResults(ctx, `SELECT result FROM stakedao_bold_campaigns WHERE chain_id=1 AND distributor=$1 AND vault=$2 AND NOT complete AND end_timestamp<=$3 AND (retry_after<=$4 OR attempt_root IS NULL OR attempt_root<>$5) ORDER BY attempted_at,campaign_id DESC LIMIT $6`, boldDBDistributor.Bytes(), boldDBVault.Bytes(), int64(timestamp), now, root.Bytes(), limit)
+}
+func (s *boldPostgresSession) Results(ctx context.Context, limit int) ([]service.BOLDAutoResult, error) {
+	if limit < 1 || limit > 20 {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	return s.readResults(ctx, `SELECT result FROM stakedao_bold_campaigns WHERE chain_id=1 AND distributor=$1 AND vault=$2 ORDER BY campaign_id DESC LIMIT $3`, boldDBDistributor.Bytes(), boldDBVault.Bytes(), limit)
+}
+func (s *boldPostgresSession) SaveResult(ctx context.Context, r service.BOLDAutoResult) error {
+	if r.Campaign.ID > math.MaxInt64 || r.AttemptedAt < 0 {
+		return service.ErrBOLDAutoStorage
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return service.ErrBOLDAutoStorage
+	}
+	tag, err := s.conn.Exec(ctx, `UPDATE stakedao_bold_campaigns SET result=$4,attempted_at=$5,complete=$6,retry_after=$7,attempt_root=$8 WHERE chain_id=1 AND distributor=$1 AND vault=$2 AND campaign_id=$3`, boldDBDistributor.Bytes(), boldDBVault.Bytes(), int64(r.Campaign.ID), raw, r.AttemptedAt, r.Campaign.HistoricalAPR != nil, r.RetryAfter, r.AttemptRoot.Bytes())
+	if err != nil || tag.RowsAffected() != 1 {
+		return service.ErrBOLDAutoStorage
+	}
+	return nil
+}
+func (s *boldPostgresSession) Publication(ctx context.Context, id uint64) ([]byte, error) {
+	if id > math.MaxInt64 {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	var raw, hash []byte
+	err := s.conn.QueryRow(ctx, `SELECT evidence,sha256 FROM stakedao_bold_publications WHERE chain_id=1 AND distributor=$1 AND vault=$2 AND campaign_id=$3`, boldDBDistributor.Bytes(), boldDBVault.Bytes(), int64(id)).Scan(&raw, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil || len(raw) > 4<<20 {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	sum := sha256.Sum256(raw)
+	if !bytes.Equal(sum[:], hash) {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	return raw, nil
+}
+func (s *boldPostgresSession) SavePublication(ctx context.Context, id uint64, raw []byte) error {
+	if id > math.MaxInt64 || len(raw) > 4<<20 || !json.Valid(raw) {
+		return service.ErrBOLDAutoStorage
+	}
+	sum := sha256.Sum256(raw)
+	_, err := s.conn.Exec(ctx, `INSERT INTO stakedao_bold_publications(chain_id,distributor,vault,campaign_id,evidence,sha256) VALUES(1,$1,$2,$3,$4,$5) ON CONFLICT(chain_id,distributor,vault,campaign_id) DO UPDATE SET evidence=excluded.evidence,sha256=excluded.sha256`, boldDBDistributor.Bytes(), boldDBVault.Bytes(), int64(id), raw, sum[:])
+	if err != nil {
+		return service.ErrBOLDAutoStorage
+	}
+	return nil
 }

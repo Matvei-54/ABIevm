@@ -746,6 +746,77 @@ definitions:
       toBlock:
         type: integer
     type: object
+  stakedao.BOLDAutoCheckpoint:
+    properties:
+      block:
+        type: integer
+      hash:
+        type: string
+    type: object
+  stakedao.BOLDAutoReport:
+    properties:
+      caughtUp:
+        type: boolean
+      checkedAt:
+        type: integer
+      cursor:
+        $ref: '#/definitions/stakedao.BOLDAutoCheckpoint'
+      discoveryStartBlock:
+        type: integer
+      hasPending:
+        type: boolean
+      intervalSeconds:
+        type: integer
+      nextCheckAt:
+        type: integer
+      reasons:
+        items:
+          type: string
+        type: array
+      results:
+        items:
+          $ref: '#/definitions/stakedao.BOLDAutoResult'
+        type: array
+      root:
+        type: string
+      rootChanged:
+        type: boolean
+      rootPublicationStatus:
+        type: string
+      running:
+        type: boolean
+      snapshotBlock:
+        type: integer
+      snapshotHash:
+        type: string
+      snapshotTimestamp:
+        type: integer
+      status:
+        type: string
+      storage:
+        type: string
+    type: object
+  stakedao.BOLDAutoResult:
+    properties:
+      attemptRoot:
+        type: string
+      attemptedAt:
+        type: integer
+      campaign:
+        $ref: '#/definitions/stakedao.BOLDCampaignRecord'
+      failures:
+        type: integer
+      retryAfter:
+        type: integer
+      root:
+        type: string
+      rpcRequests:
+        type: integer
+      snapshotBlock:
+        type: integer
+      snapshotHash:
+        type: string
+    type: object
   stakedao.BOLDCampaignRecord:
     properties:
       allocation:
@@ -794,6 +865,8 @@ definitions:
       coverage:
         description: creation blocks, NOT full reward periods
         type: string
+      creationThroughBlock:
+        type: integer
       currentApr:
         description: historical observations are never current APR
         type: string
@@ -874,10 +947,21 @@ definitions:
       status:
         type: string
     type: object
+  stakedao.BOLDPublicationArtifact:
+    properties:
+      sha256:
+        type: string
+      url:
+        type: string
+    type: object
   stakedao.BOLDPublicationEvidence:
     properties:
       allocatedAmount:
         type: string
+      artifacts:
+        items:
+          $ref: '#/definitions/stakedao.BOLDPublicationArtifact'
+        type: array
       commit:
         type: string
       distributionUrl:
@@ -1092,6 +1176,53 @@ paths:
               type: string
             type: object
       summary: Проверить кампании дополнительных наград BOLD/USDC
+      tags:
+      - StakeDao
+  /reservesStakedao/{network}/bold-campaigns/auto:
+    get:
+      description: 'Фоновая проверка finalized root каждый час (STAKEDAO_BOLD_POLL_INTERVAL=1h..24h).
+        Начальное окно — последние 15000 блоков создания кампаний; далее сохранённый
+        cursor. refresh=true немедленно выполняет ограниченный цикл: до 15000 блоков
+        и двух завершённых кампаний. Распределения StakeDAO проверяются по полным
+        Merkle-деревьям, дельтам BOLD, периодам и историческим onchain root. results
+        содержат собственные snapshot/root и historicalApr, не текущую ставку. USD-цены
+        интерполируются по трём точкам. Существующий Postgres после миграции 000003
+        хранит очередь, публикации и результаты; без БД storage=memory. Неподдержанные
+        recovery/wrapper/debt-модели и отсутствующие данные возвращают причины и null
+        APR. refresh=false читает последний отчёт без RPC. Максимум 5 минут на цикл.'
+      operationId: getStakeDaoBOLDAutomation
+      parameters:
+      - description: Поддерживаемая сеть
+        enum:
+        - ethereum
+        in: path
+        name: network
+        required: true
+        type: string
+      - default: false
+        description: Выполнить проверку сейчас; иначе вернуть последний отчёт
+        in: query
+        name: refresh
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/stakedao.BOLDAutoReport'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/stakedao.BOLDAutoReport'
+      summary: Автоматический поиск завершённых BOLD/USDC кампаний и исторический
+        APR
       tags:
       - StakeDao
   /reservesStakedao/{network}/diagnostics:

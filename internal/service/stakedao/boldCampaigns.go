@@ -170,15 +170,16 @@ type BOLDAllocationEvidence struct {
 }
 
 type BOLDPublicationEvidence struct {
-	Status          string      `json:"status"`
-	Root            common.Hash `json:"root" swaggertype:"string"`
-	Commit          string      `json:"commit"`
-	DistributionURL string      `json:"distributionUrl"`
-	MerkleURL       string      `json:"merkleUrl"`
-	AllocatedAmount string      `json:"allocatedAmount"`
-	Recipients      int         `json:"recipients"`
-	ProofsVerified  int         `json:"proofsVerified"`
-	Scope           string      `json:"scope"`
+	Artifacts       []BOLDPublicationArtifact `json:"artifacts,omitempty"`
+	Status          string                    `json:"status"`
+	Root            common.Hash               `json:"root" swaggertype:"string"`
+	Commit          string                    `json:"commit"`
+	DistributionURL string                    `json:"distributionUrl"`
+	MerkleURL       string                    `json:"merkleUrl"`
+	AllocatedAmount string                    `json:"allocatedAmount"`
+	Recipients      int                       `json:"recipients"`
+	ProofsVerified  int                       `json:"proofsVerified"`
+	Scope           string                    `json:"scope"`
 }
 
 type BOLDHistoricalSample struct {
@@ -261,30 +262,34 @@ type BOLDCampaignRecord struct {
 }
 
 type BOLDCampaignReport struct {
-	Status         string               `json:"status"`
-	BlockNumber    uint64               `json:"blockNumber"`
-	BlockTimestamp uint64               `json:"blockTimestamp"`
-	BlockHash      common.Hash          `json:"blockHash" swaggertype:"string"`
-	FromBlock      uint64               `json:"fromBlock"`
-	Coverage       string               `json:"coverage"` // creation blocks, NOT full reward periods
-	ScanComplete   bool                 `json:"scanComplete"`
-	RPCRequests    int                  `json:"rpcRequests"`
-	Vault          common.Address       `json:"vault" swaggertype:"string"`
-	Gauge          common.Address       `json:"gauge" swaggertype:"string"`
-	Token          common.Address       `json:"token" swaggertype:"string"`
-	Distributor    common.Address       `json:"distributor" swaggertype:"string"`
-	Root           common.Hash          `json:"root" swaggertype:"string"`
-	IPFSHash       common.Hash          `json:"ipfsHash" swaggertype:"string"`
-	Campaigns      []BOLDCampaignRecord `json:"campaigns"`
-	CurrentAPR     *string              `json:"currentApr"` // historical observations are never current APR
-	Reasons        []string             `json:"reasons"`
+	Status               string               `json:"status"`
+	BlockNumber          uint64               `json:"blockNumber"`
+	BlockTimestamp       uint64               `json:"blockTimestamp"`
+	BlockHash            common.Hash          `json:"blockHash" swaggertype:"string"`
+	FromBlock            uint64               `json:"fromBlock"`
+	Coverage             string               `json:"coverage"` // creation blocks, NOT full reward periods
+	ScanComplete         bool                 `json:"scanComplete"`
+	RPCRequests          int                  `json:"rpcRequests"`
+	Vault                common.Address       `json:"vault" swaggertype:"string"`
+	Gauge                common.Address       `json:"gauge" swaggertype:"string"`
+	Token                common.Address       `json:"token" swaggertype:"string"`
+	Distributor          common.Address       `json:"distributor" swaggertype:"string"`
+	Root                 common.Hash          `json:"root" swaggertype:"string"`
+	IPFSHash             common.Hash          `json:"ipfsHash" swaggertype:"string"`
+	Campaigns            []BOLDCampaignRecord `json:"campaigns"`
+	CreationThroughBlock uint64               `json:"creationThroughBlock,omitempty"`
+	CurrentAPR           *string              `json:"currentApr"` // historical observations are never current APR
+	Reasons              []string             `json:"reasons"`
 }
 
 type BOLDCampaignInspector struct {
-	state      BOLDCampaignStateReader
-	logs       BOLDCampaignLogReader
-	allocation BOLDAllocationResolver
-	published  bool
+	state              BOLDCampaignStateReader
+	logs               BOLDCampaignLogReader
+	allocation         BOLDAllocationResolver
+	published          bool
+	allocationProvider func(context.Context, *boldResearchRun, BOLDCampaignReport, BOLDCampaignRecord) (BOLDAllocationEvidence, error)
+	creationThrough    uint64
+	selectedID         *uint64
 }
 
 // NewBOLDPublishedCampaignInspector enables only the reviewed embedded publication
@@ -315,9 +320,10 @@ func (a *BOLDCampaignInspector) Inspect(ctx context.Context, from, block uint64)
 	s := &boldResearchRun{owner: a, report: r}
 	resolver := a.allocation
 	var published *boldPublishedResolver
-	if a.published && resolver == nil {
-		published = &boldPublishedResolver{run: s, headers: map[uint64]*types.Header{}, samples: map[uint64]BOLDHistoricalSample{}, anchors: map[uint64]common.Hash{}}
+	if (a.published || a.allocationProvider != nil) && resolver == nil {
+		published = &boldPublishedResolver{run: s, headers: map[uint64]*types.Header{}, samples: map[uint64]BOLDHistoricalSample{}, anchors: map[uint64]common.Hash{}, provider: a.allocationProvider}
 		resolver = published
+		s.anchors = published.anchors
 	}
 	for _, readChain := range []func(context.Context) (*big.Int, error){a.state.ChainID, a.logs.ChainID} {
 		if err := s.reserve(ctx); err != nil {
@@ -351,8 +357,17 @@ func (a *BOLDCampaignInspector) Inspect(ctx context.Context, from, block uint64)
 	pulled := parsed.Events["RewardsPulledToMerkle"]
 	entries := map[uint64]types.Log{}
 	seen := map[string]types.Log{}
+	scanEnd := block
+	if a.creationThrough != 0 {
+		if a.creationThrough < from || a.creationThrough > block {
+			return nil, ErrBOLDCampaignInvalidRequest
+		}
+		scanEnd = a.creationThrough
+		r.CreationThroughBlock = scanEnd
+		r.Coverage = "explicit_creation_window_with_later_state_snapshot"
+	}
 	for start := from; ; {
-		through := start + min(uint64(1499), block-start)
+		through := start + min(uint64(1499), scanEnd-start)
 		if err := s.reserve(ctx); err != nil {
 			return nil, err
 		}
@@ -398,7 +413,7 @@ func (a *BOLDCampaignInspector) Inspect(ctx context.Context, from, block uint64)
 				return nil, boldCampaignFailure("bold_campaign_unexpected_event")
 			}
 		}
-		if through == block {
+		if through == scanEnd {
 			break
 		}
 		start = through + 1
@@ -484,7 +499,7 @@ func (a *BOLDCampaignInspector) Inspect(ctx context.Context, from, block uint64)
 	}
 	for i := range r.Campaigns {
 		c := &r.Campaigns[i]
-		if resolver == nil {
+		if resolver == nil || (a.selectedID != nil && c.ID != *a.selectedID) {
 			continue
 		}
 		// Pass no caller-mutable report slices to the trusted resolver.
@@ -589,10 +604,11 @@ func VerifyBOLDClaimProof(root common.Hash, account, reward common.Address, clai
 }
 
 type boldResearchRun struct {
-	owner  *BOLDCampaignInspector
-	report *BOLDCampaignReport
-	next   time.Time
-	count  uint64
+	owner   *BOLDCampaignInspector
+	report  *BOLDCampaignReport
+	next    time.Time
+	count   uint64
+	anchors map[uint64]common.Hash
 }
 
 func (s *boldResearchRun) reserve(ctx context.Context) error {
@@ -1015,12 +1031,20 @@ type boldPublishedResolver struct {
 	samples     map[uint64]BOLDHistoricalSample
 	anchors     map[uint64]common.Hash
 	assetBlocks map[uint64]bool
+	provider    func(context.Context, *boldResearchRun, BOLDCampaignReport, BOLDCampaignRecord) (BOLDAllocationEvidence, error)
 	// Optional internal test seam; production always reads historical contracts.
 	sampleOverride func(context.Context, uint64) (BOLDHistoricalSample, error)
 }
 
 func (v *boldPublishedResolver) ResolveBOLDAllocation(ctx context.Context, r BOLDCampaignReport, c BOLDCampaignRecord) (BOLDAllocationEvidence, error) {
 	e := BOLDAllocationEvidence{CampaignID: c.ID, SnapshotHash: r.BlockHash, Vault: r.Vault, Start: c.Start, End: c.End}
+	if v.provider != nil {
+		e, err := v.provider(ctx, v.run, r, c)
+		if err != nil {
+			return e, err
+		}
+		return v.valueAllocation(ctx, r, c, e)
+	}
 	p, err := reviewedBOLDPublication()
 	if err != nil {
 		return e, err
@@ -1057,6 +1081,10 @@ func (v *boldPublishedResolver) ResolveBOLDAllocation(ctx context.Context, r BOL
 	if !found {
 		return e, boldCampaignFailure("campaign_not_in_registered_publication")
 	}
+	return v.valueAllocation(ctx, r, c, e)
+}
+
+func (v *boldPublishedResolver) valueAllocation(ctx context.Context, r BOLDCampaignReport, c BOLDCampaignRecord, e BOLDAllocationEvidence) (BOLDAllocationEvidence, error) {
 	h := &BOLDHistoricalValuation{Status: "unavailable", Model: "event_replayed_assets_with_three_point_price_interpolation", Samples: []BOLDHistoricalSample{}, Assumptions: []string{
 		"historical_state_at_or_before_each_sample_timestamp", "piecewise_constant_accounted_lp_from_vault_events", "linear_lp_and_reward_usd_prices_between_three_samples", "uniform_earned_reward_rate_within_campaign", "published_eligibility_weights_not_independently_replayed", "no_upstream_or_vault_reward_double_counting", "historical_estimate_not_current_apr_not_apy"}}
 	e.Valuation = h
@@ -1213,6 +1241,9 @@ func (v *boldPublishedResolver) readAssetHistory(ctx context.Context, vault comm
 		}
 		if h.Hash() != l.BlockHash || h.Time <= points[0].RequestedTimestamp || h.Time > points[2].RequestedTimestamp {
 			return boldCampaignFailure("historical_asset_event_block_mismatch")
+		}
+		if _, ok := v.anchors[l.BlockNumber]; !ok && len(v.anchors) >= 28 {
+			return boldCampaignFailure("historical_anchor_limit_exceeded")
 		}
 		v.assetBlocks[l.BlockNumber] = true
 		v.anchors[l.BlockNumber] = h.Hash()

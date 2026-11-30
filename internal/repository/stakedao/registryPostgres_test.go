@@ -73,7 +73,7 @@ func postgresFixture(t *testing.T) (*RegistryPostgres, string) {
 			t.Error("test schema cleanup failed")
 		}
 	})
-	for _, name := range []string{"000001_registry.up.sql", "000002_swap_history.up.sql"} {
+	for _, name := range []string{"000001_registry.up.sql", "000002_swap_history.up.sql", "000003_bold_automation.up.sql"} {
 		migration, e := os.ReadFile("../../../migrations/" + name)
 		if e != nil {
 			t.Fatal(e)
@@ -449,4 +449,121 @@ func TestSwapMigrationRequiredWithoutResettingRegistry(t *testing.T) {
 		t.Fatal(e)
 	}
 	ready.Close()
+}
+
+func TestBOLDPostgresQueueAndVerifiedCacheSurviveRestart(t *testing.T) {
+	db, dsn := postgresFixture(t)
+	ctx := context.Background()
+	session, err := db.AcquireBOLD(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := session.Load(ctx)
+	if err != nil || state != nil {
+		t.Fatal("unexpected initial state", err)
+	}
+	state = &service.BOLDAutoReport{DiscoveryStartBlock: 100, Status: "checking", Results: []service.BOLDAutoResult{}}
+	if err := session.Save(ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	checkpoint := service.RegistryCheckpoint{Block: 110, Hash: common.HexToHash("0x110")}
+	first := service.BOLDCampaignRecord{ID: 1, CreationBlock: 105, Start: 10, End: 20, FundingStatus: "verified_router_campaign_funding"}
+	second := first
+	second.ID = 2
+	second.CreationBlock = 109
+	if err := session.SaveDiscovery(ctx, 100, checkpoint, []service.BOLDCampaignRecord{first, second}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenRegistryPostgres(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if lease, err := reopened.AcquireBOLD(ctx); !errors.Is(err, service.ErrBOLDAutoBusy) {
+		if lease != nil {
+			_ = lease.Close()
+		}
+		t.Fatal("second worker acquired active BOLD lease")
+	}
+	if err := session.SaveDiscovery(ctx, 112, checkpoint, nil); err == nil {
+		t.Fatal("non-contiguous progress accepted")
+	}
+	publication := []byte(`{"version":1,"root":"verified-fixture"}`)
+	if err := session.SavePublication(ctx, 1, publication); err != nil {
+		t.Fatal(err)
+	}
+	apr := "12.34"
+	first.HistoricalAPR = &apr
+	if err := session.SaveResult(ctx, service.BOLDAutoResult{Campaign: first, Root: common.HexToHash("0x99"), SnapshotBlock: 110, AttemptedAt: 123}); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+	session, err = reopened.AcquireBOLD(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	state, err = session.Load(ctx)
+	if err != nil || state.Cursor == nil || state.Cursor.Block != 110 {
+		t.Fatal("durable cursor missing", err)
+	}
+	pending, err := session.Pending(ctx, 30, time.Now().Unix(), common.Hash{}, 2)
+	if err != nil || len(pending) != 1 || pending[0].Campaign.ID != 2 {
+		t.Fatal("completed campaign re-queued", err)
+	}
+	results, err := session.Results(ctx, 20)
+	if err != nil || len(results) != 2 || results[1].Campaign.HistoricalAPR == nil {
+		t.Fatal("historical result lost", err)
+	}
+	raw, err := session.Publication(ctx, 1)
+	if err != nil || !bytes.Equal(raw, publication) {
+		t.Fatal("verified allocation cache missing", err)
+	}
+	// A failed range must not write any campaigns or advance its checkpoint.
+	third := first
+	third.ID = 3
+	third.CreationBlock = 999
+	if err := session.SaveDiscovery(ctx, 111, service.RegistryCheckpoint{Block: 120, Hash: common.HexToHash("0x120")}, []service.BOLDCampaignRecord{third}); err == nil {
+		t.Fatal("invalid range committed")
+	}
+	state, _ = session.Load(ctx)
+	if state.Cursor.Block != 110 {
+		t.Fatal("failed range advanced cursor")
+	}
+	_, err = reopened.pool.Exec(ctx, `UPDATE stakedao_bold_publications SET sha256=$1`, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.Publication(ctx, 1); !errors.Is(err, service.ErrBOLDAutoStorage) {
+		t.Fatal("corrupt publication cache accepted")
+	}
+	if err := session.ResetDiscovery(ctx); err != nil {
+		t.Fatal(err)
+	}
+	results, err = session.Results(ctx, 20)
+	if err != nil || len(results) != 0 {
+		t.Fatal("orphaned discovery results retained")
+	}
+}
+
+func TestMissingBOLDSchemaDoesNotDisableRegistry(t *testing.T) {
+	db, dsn := postgresFixture(t)
+	ctx := context.Background()
+	down, err := os.ReadFile("../../../migrations/000003_bold_automation.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, string(down)); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenRegistryPostgres(ctx, dsn)
+	if err != nil {
+		t.Fatal("optional BOLD migration disabled existing app", err)
+	}
+	defer reopened.Close()
+	if _, err := reopened.AcquireBOLD(ctx); !errors.Is(err, service.ErrBOLDAutoSchema) {
+		t.Fatal("missing migration was not reported clearly", err)
+	}
 }

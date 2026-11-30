@@ -282,6 +282,61 @@ const docTemplate = `{
                 }
             }
         },
+        "/reservesStakedao/{network}/bold-campaigns/auto": {
+            "get": {
+                "description": "Фоновая проверка finalized root каждый час (STAKEDAO_BOLD_POLL_INTERVAL=1h..24h). Начальное окно — последние 15000 блоков создания кампаний; далее сохранённый cursor. refresh=true немедленно выполняет ограниченный цикл: до 15000 блоков и двух завершённых кампаний. Распределения StakeDAO проверяются по полным Merkle-деревьям, дельтам BOLD, периодам и историческим onchain root. results содержат собственные snapshot/root и historicalApr, не текущую ставку. USD-цены интерполируются по трём точкам. Существующий Postgres после миграции 000003 хранит очередь, публикации и результаты; без БД storage=memory. Неподдержанные recovery/wrapper/debt-модели и отсутствующие данные возвращают причины и null APR. refresh=false читает последний отчёт без RPC. Максимум 5 минут на цикл.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "StakeDao"
+                ],
+                "summary": "Автоматический поиск завершённых BOLD/USDC кампаний и исторический APR",
+                "operationId": "getStakeDaoBOLDAutomation",
+                "parameters": [
+                    {
+                        "enum": [
+                            "ethereum"
+                        ],
+                        "type": "string",
+                        "description": "Поддерживаемая сеть",
+                        "name": "network",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Выполнить проверку сейчас; иначе вернуть последний отчёт",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/stakedao.BOLDAutoReport"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/stakedao.BOLDAutoReport"
+                        }
+                    }
+                }
+            }
+        },
         "/reservesStakedao/{network}/diagnostics": {
             "get": {
                 "description": "Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций и Postgres. Состав APR, цены, торговая APY поддержанных моделей, маршрут наград BOLD. weethFeeDays отдельно включает скан swaps и оценку fee APR только для weETH/WETH. Не более 5 RPC/с и 300 попыток.",
@@ -1596,6 +1651,114 @@ const docTemplate = `{
                 }
             }
         },
+        "stakedao.BOLDAutoCheckpoint": {
+            "type": "object",
+            "properties": {
+                "block": {
+                    "type": "integer"
+                },
+                "hash": {
+                    "type": "string"
+                }
+            }
+        },
+        "stakedao.BOLDAutoReport": {
+            "type": "object",
+            "properties": {
+                "caughtUp": {
+                    "type": "boolean"
+                },
+                "checkedAt": {
+                    "type": "integer"
+                },
+                "cursor": {
+                    "$ref": "#/definitions/stakedao.BOLDAutoCheckpoint"
+                },
+                "discoveryStartBlock": {
+                    "type": "integer"
+                },
+                "hasPending": {
+                    "type": "boolean"
+                },
+                "intervalSeconds": {
+                    "type": "integer"
+                },
+                "nextCheckAt": {
+                    "type": "integer"
+                },
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/stakedao.BOLDAutoResult"
+                    }
+                },
+                "root": {
+                    "type": "string"
+                },
+                "rootChanged": {
+                    "type": "boolean"
+                },
+                "rootPublicationStatus": {
+                    "type": "string"
+                },
+                "running": {
+                    "type": "boolean"
+                },
+                "snapshotBlock": {
+                    "type": "integer"
+                },
+                "snapshotHash": {
+                    "type": "string"
+                },
+                "snapshotTimestamp": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "storage": {
+                    "type": "string"
+                }
+            }
+        },
+        "stakedao.BOLDAutoResult": {
+            "type": "object",
+            "properties": {
+                "attemptRoot": {
+                    "type": "string"
+                },
+                "attemptedAt": {
+                    "type": "integer"
+                },
+                "campaign": {
+                    "$ref": "#/definitions/stakedao.BOLDCampaignRecord"
+                },
+                "failures": {
+                    "type": "integer"
+                },
+                "retryAfter": {
+                    "type": "integer"
+                },
+                "root": {
+                    "type": "string"
+                },
+                "rpcRequests": {
+                    "type": "integer"
+                },
+                "snapshotBlock": {
+                    "type": "integer"
+                },
+                "snapshotHash": {
+                    "type": "string"
+                }
+            }
+        },
         "stakedao.BOLDCampaignRecord": {
             "type": "object",
             "properties": {
@@ -1667,6 +1830,9 @@ const docTemplate = `{
                 "coverage": {
                     "description": "creation blocks, NOT full reward periods",
                     "type": "string"
+                },
+                "creationThroughBlock": {
+                    "type": "integer"
                 },
                 "currentApr": {
                     "description": "historical observations are never current APR",
@@ -1789,11 +1955,28 @@ const docTemplate = `{
                 }
             }
         },
+        "stakedao.BOLDPublicationArtifact": {
+            "type": "object",
+            "properties": {
+                "sha256": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
         "stakedao.BOLDPublicationEvidence": {
             "type": "object",
             "properties": {
                 "allocatedAmount": {
                     "type": "string"
+                },
+                "artifacts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/stakedao.BOLDPublicationArtifact"
+                    }
                 },
                 "commit": {
                     "type": "string"

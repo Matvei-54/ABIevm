@@ -33,6 +33,7 @@ type Handler struct {
 	abiLoadFetcher *AbiLoadFetcher
 	curveService   *internal.CurveService
 	stakeDao       *stakedao.StakeDAOService
+	boldAutomation *stakedao.BOLDAutomation
 	boldCampaigns  func(context.Context, string, uint64, uint64) (*stakedao.BOLDCampaignReport, error)
 }
 
@@ -41,12 +42,17 @@ func NewHandler() *Handler { return NewHandlerWithRegistry(nil) }
 func NewHandlerWithRegistry(store stakedao.RegistryStore) *Handler {
 	priceStore := prices.NewMemoryStore()
 	tokenPrices := prices.NewTokenPriceService(priceStore, prices.NewContractSource(priceStore))
+	var boldStore stakedao.BOLDAutoStore
+	if available, ok := store.(stakedao.BOLDAutoStore); ok {
+		boldStore = available
+	}
 	return &Handler{
 		evmService:     NewPlatformService(),
 		abiLoadFetcher: NewAbiLoadFetcher(),
 		curveService:   internal.NewCurveService(),
 		stakeDao:       stakedao.NewStakeDAOServiceWithRegistry(tokenPrices, store),
 		boldCampaigns:  stakedao.InspectBOLDCampaigns,
+		boldAutomation: stakedao.NewBOLDAutomation(boldStore),
 	}
 }
 
@@ -417,4 +423,42 @@ func normalized(balance *big.Int, decimal *big.Int) *big.Float {
 		new(big.Float).SetInt(balance),
 		new(big.Float).SetInt(base),
 	)
+}
+
+// @Summary Автоматический поиск завершённых BOLD/USDC кампаний и исторический APR
+// @ID getStakeDaoBOLDAutomation
+// @Description Фоновая проверка finalized root каждый час (STAKEDAO_BOLD_POLL_INTERVAL=1h..24h). Начальное окно — последние 15000 блоков создания кампаний; далее сохранённый cursor. refresh=true немедленно выполняет ограниченный цикл: до 15000 блоков и двух завершённых кампаний. Распределения StakeDAO проверяются по полным Merkle-деревьям, дельтам BOLD, периодам и историческим onchain root. results содержат собственные snapshot/root и historicalApr, не текущую ставку. USD-цены интерполируются по трём точкам. Существующий Postgres после миграции 000003 хранит очередь, публикации и результаты; без БД storage=memory. Неподдержанные recovery/wrapper/debt-модели и отсутствующие данные возвращают причины и null APR. refresh=false читает последний отчёт без RPC. Максимум 5 минут на цикл.
+// @Tags StakeDao
+// @Produce json
+// @Param network path string true "Поддерживаемая сеть" Enums(ethereum)
+// @Param refresh query boolean false "Выполнить проверку сейчас; иначе вернуть последний отчёт" default(false)
+// @Success 200 {object} stakedao.BOLDAutoReport
+// @Failure 400 {object} map[string]string
+// @Failure 503 {object} stakedao.BOLDAutoReport
+// @Router /reservesStakedao/{network}/bold-campaigns/auto [get]
+func (h *Handler) HandleGetStakeDaoBOLDAutomation(c echo.Context) error {
+	if c.Param("network") != "ethereum" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "BOLD automation currently supports only ethereum", "reason": "unsupported_network"})
+	}
+	refresh := false
+	if values, present := c.QueryParams()["refresh"]; present {
+		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "refresh must be true or false", "reason": "invalid_refresh"})
+		}
+		refresh = values[0] == "true"
+	}
+	if h.boldAutomation == nil {
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "BOLD automation unavailable"})
+	}
+	if !refresh {
+		return c.JSON(http.StatusOK, h.boldAutomation.Status())
+	}
+	report, err := h.boldAutomation.Refresh(c.Request().Context())
+	if errors.Is(err, stakedao.ErrBOLDAutoBusy) {
+		return c.JSON(http.StatusOK, report)
+	}
+	if err != nil {
+		return c.JSON(http.StatusServiceUnavailable, report)
+	}
+	return c.JSON(http.StatusOK, report)
 }

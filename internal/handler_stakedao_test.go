@@ -570,3 +570,58 @@ func TestBOLDCampaignRouteUsesRealInspectorAndRedactsRPCFailure(t *testing.T) {
 		t.Fatal("missing RPC configuration triggered a request")
 	}
 }
+
+func TestBOLDAutomationSwaggerStatusDoesNotReadRPC(t *testing.T) {
+	t.Setenv("STAKEDAO_ETHEREUM_RPC_URL", "https://must-not-connect.invalid/private-key")
+	handler := NewHandler()
+	server := &Server{e: echo.New()}
+	server.routes(handler)
+	path := "/reservesStakedao/ethereum/bold-campaigns/auto"
+	response := httptest.NewRecorder()
+	server.e.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+	var result stakedao.BOLDAutoReport
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.Status != "not_checked" || result.IntervalSeconds != 3600 || result.CheckedAt != 0 {
+		t.Fatalf("status performed RPC or lost report %s", response.Body.String())
+	}
+	for _, query := range []string{"?refresh=yes", "?refresh=", "?refresh=true&refresh=false"} {
+		response = httptest.NewRecorder()
+		server.e.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path+query, nil))
+		if response.Code != 400 {
+			t.Fatal("ambiguous refresh accepted")
+		}
+	}
+	response = httptest.NewRecorder()
+	server.e.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/reservesStakedao/base/bold-campaigns/auto", nil))
+	if response.Code != 400 {
+		t.Fatal("wrong chain accepted")
+	}
+	// The refresh path reaches the worker but missing config is safe JSON, with
+	// no private endpoint echoed. No external network is used in this test.
+	t.Setenv("STAKEDAO_ETHEREUM_RPC_URL", "")
+	response = httptest.NewRecorder()
+	server.e.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path+"?refresh=true", nil))
+	if response.Code != 503 || strings.Contains(response.Body.String(), "private-key") || !strings.Contains(response.Body.String(), "bold_campaign_rpc_not_configured") {
+		t.Fatalf("unsafe refresh failure %s", response.Body.String())
+	}
+	swagger := httptest.NewRecorder()
+	server.e.ServeHTTP(swagger, httptest.NewRequest(http.MethodGet, "/swagger/doc.json", nil))
+	var spec struct {
+		Paths map[string]struct {
+			Get struct {
+				ID         string `json:"operationId"`
+				Parameters []struct {
+					Name    string
+					Default interface{}
+				}
+			}
+		}
+		Definitions map[string]struct{ Properties map[string]json.RawMessage }
+	}
+	if json.Unmarshal(swagger.Body.Bytes(), &spec) != nil {
+		t.Fatal("invalid Swagger")
+	}
+	operation := spec.Paths["/reservesStakedao/{network}/bold-campaigns/auto"].Get
+	if operation.ID != "getStakeDaoBOLDAutomation" || len(operation.Parameters) != 2 || len(spec.Definitions["stakedao.BOLDAutoReport"].Properties["results"]) == 0 {
+		t.Fatal("automatic workflow missing from Swagger")
+	}
+}
