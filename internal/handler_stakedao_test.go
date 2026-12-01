@@ -3,6 +3,7 @@ package internal
 import (
 	"ABIevm/internal/service/prices"
 	"ABIevm/internal/service/stakedao"
+	dto "ABIevm/internal/service/stakedao/dto"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,6 +28,7 @@ import (
 
 // Exercise the real Echo route and ethclient JSON-RPC transport without mainnet access.
 func TestStakeDAORoute(t *testing.T) {
+	var fixtureMu sync.RWMutex
 	t.Setenv("STAKEDAO_CONTROLLER_DEPLOYMENT_BLOCK", "3")
 	controller := common.HexToAddress("0x2d8BcE1FaE00a959354aCD9eBf9174337A64d4fb")
 	gauge, vault, asset := common.HexToAddress("0x11"), common.HexToAddress("0x22"), common.HexToAddress("0x33")
@@ -143,6 +146,8 @@ func TestStakeDAORoute(t *testing.T) {
 	}
 	var historyReads atomic.Int64
 	rpcServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fixtureMu.RLock()
+		defer fixtureMu.RUnlock()
 		var request struct {
 			ID     json.RawMessage   `json:"id"`
 			Method string            `json:"method"`
@@ -231,7 +236,10 @@ func TestStakeDAORoute(t *testing.T) {
 	if err := store.Set(context.Background(), prices.TokenKey{ChainID: 1, Address: asset}, prices.Quote{USD: decimal.NewFromInt(2), UpdatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	server := newStakeDAOTestServer(prices.NewTokenPriceService(store, nil))
+	server := &Server{e: echo.New()}
+	handler := NewHandler()
+	handler.stakeDao = stakedao.NewStakeDAOService(prices.NewTokenPriceService(store, nil))
+	server.routes(handler)
 	response := httptest.NewRecorder()
 	server.e.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/reservesStakedao/ethereum?details=true", nil))
 	if response.Code != http.StatusOK {
@@ -386,6 +394,44 @@ func TestStakeDAORoute(t *testing.T) {
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("unsupported network returned %d", response.Code)
 	}
+	// Reuse the local RPC transport for a real BOLD pool request. Only the
+	// historical reader is injected; the ordinary service and Echo handler run.
+	fixtureMu.Lock()
+	gauge = common.HexToAddress("0x07a01471fa544d9c6531b631e6a96a79a9ad05e9")
+	vault = common.HexToAddress("0x543d3ee7cfa494e8ffcc18364d130c8eed4b90ad")
+	asset = common.HexToAddress("0xefc6516323fbd28e80b85a497b65a86243a54b3e")
+	entry.Topics = []common.Hash{event.ID, common.BytesToHash(gauge.Bytes()), common.BytesToHash(vault.Bytes()), common.BytesToHash(asset.Bytes())}
+	fixtureMu.Unlock()
+	if err := store.Set(context.Background(), prices.TokenKey{ChainID: 1, Address: asset}, prices.Quote{USD: decimal.NewFromInt(2), UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	readerCalls := 0
+	handler.stakeDao.WithBOLDYieldReader(boldHTTPYieldReader(func(_ context.Context, v common.Address, b uint64) (*dto.StakeDAOHistoricalYield, error) {
+		readerCalls++
+		if v != vault {
+			t.Fatal("wrong BOLD vault")
+		}
+		apr := "18.9967839408320912"
+		confirmation, end := uint64(8), uint64(2)
+		return &dto.StakeDAOHistoricalYield{APR: &apr, Status: "historical_estimate_available", Scope: "historical_additional_rewards", SnapshotBlock: &confirmation, PeriodEnd: &end}, nil
+	}))
+	response = httptest.NewRecorder()
+	server.e.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/reservesStakedao/ethereum?details=true", nil))
+	var rich struct {
+		Pools []dto.StakeDAOPool `json:"pools"`
+	}
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &rich) != nil || len(rich.Pools) != 1 || rich.Pools[0].Yield.BOLDHistorical == nil || rich.Pools[0].Yield.BOLDHistorical.APR == nil || *rich.Pools[0].Yield.BOLDHistorical.APR != "18.9967839408320912" || readerCalls != 1 {
+		t.Fatalf("BOLD history absent from detailed HTTP response: %s", response.Body.String())
+	}
+	if rich.Pools[0].APR != nil || rich.Pools[0].APY != nil || len(rich.Pools[0].Yield.IncludedInAPR) != 2 {
+		t.Fatal("historical BOLD changed current rates")
+	}
+	response = httptest.NewRecorder()
+	server.e.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/reservesStakedao/ethereum/diagnostics?gauges="+gauge.Hex()+"&block=7", nil))
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &rich) != nil || rich.Pools[0].Yield.BOLDHistorical == nil || rich.Pools[0].Yield.BOLDHistorical.APR != nil {
+		t.Fatalf("future BOLD confirmation leaked into historical HTTP query: %s", response.Body.String())
+	}
+
 }
 
 func TestStakeDAORouteDoesNotExposeRPCSecrets(t *testing.T) {
@@ -624,4 +670,10 @@ func TestBOLDAutomationSwaggerStatusDoesNotReadRPC(t *testing.T) {
 	if operation.ID != "getStakeDaoBOLDAutomation" || len(operation.Parameters) != 2 || len(spec.Definitions["stakedao.BOLDAutoReport"].Properties["results"]) == 0 {
 		t.Fatal("automatic workflow missing from Swagger")
 	}
+}
+
+type boldHTTPYieldReader func(context.Context, common.Address, uint64) (*dto.StakeDAOHistoricalYield, error)
+
+func (f boldHTTPYieldReader) GetHistoricalYield(ctx context.Context, v common.Address, b uint64) (*dto.StakeDAOHistoricalYield, error) {
+	return f(ctx, v, b)
 }

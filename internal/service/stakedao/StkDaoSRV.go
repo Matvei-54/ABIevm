@@ -53,6 +53,7 @@ type stakeDAONetwork struct {
 // StakeDAOService owns its RPC client; concurrent HTTP requests use separate instances.
 type StakeDAOService struct {
 	registry        *RegistryService
+	boldYield       BOLDYieldReader
 	client          stakeDAORPC
 	controller      common.Address
 	chainID         int64
@@ -105,6 +106,13 @@ func NewStakeDAOServiceWithRegistry(priceService prices.Provider, store Registry
 	return s
 }
 
+// WithBOLDYieldReader configures the read-only enrichment before serving requests.
+// Request workers share this reader, not the automation's mutable RPC state.
+func (s *StakeDAOService) WithBOLDYieldReader(reader BOLDYieldReader) *StakeDAOService {
+	s.boldYield = reader
+	return s
+}
+
 // GetPools synchronizes persistent discovery when configured; token prices are shared across requests.
 func (s *StakeDAOService) GetPools(ctx context.Context, network string) (*dto.StakeDAOPoolsResponse, error) {
 	return s.getPoolsWithSelection(ctx, network, nil)
@@ -142,7 +150,7 @@ func (s *StakeDAOService) getPoolsWithSelection(ctx context.Context, network str
 	if chainID == nil || chainID.Cmp(big.NewInt(config.chainID)) != 0 {
 		return nil, fmt.Errorf("%w: expected chain ID %d", ErrRPCUnavailable, config.chainID)
 	}
-	worker := &StakeDAOService{registry: s.registry, client: client, controller: config.controller, chainID: config.chainID, prices: s.prices, deploymentBlock: config.deploymentBlock, trading: s.trading, feeLogsRPCURL: config.logsRPCURL, dial: s.dial}
+	worker := &StakeDAOService{registry: s.registry, boldYield: s.boldYield, client: client, controller: config.controller, chainID: config.chainID, prices: s.prices, deploymentBlock: config.deploymentBlock, trading: s.trading, feeLogsRPCURL: config.logsRPCURL, dial: s.dial}
 	worker.diagnostics = sample != nil && sample.diagnostics
 	return worker.getPoolsSelected(ctx, network, sample)
 }
@@ -294,6 +302,7 @@ func (s *StakeDAOService) getPoolsSelected(ctx context.Context, network string, 
 		response.Errors = append(response.Errors, s.valueRewards(ctx, &response.Pools[i])...)
 		setAPRReasons(&response.Pools[i], response.Errors)
 		s.valueYieldBreakdown(ctx, &response.Pools[i])
+		s.addBOLDHistoricalYield(ctx, toBlock, &response.Pools[i])
 		if s.diagnostics {
 			s.addPoolDiagnostics(ctx, block, &response.Pools[i])
 			s.addBoldRewardRoute(ctx, block, &response.Pools[i])

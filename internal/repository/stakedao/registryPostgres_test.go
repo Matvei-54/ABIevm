@@ -567,3 +567,71 @@ func TestMissingBOLDSchemaDoesNotDisableRegistry(t *testing.T) {
 		t.Fatal("missing migration was not reported clearly", err)
 	}
 }
+
+func TestBOLDHistoricalReadIsIndependentOfWorkerLeaseAndAsOfBlock(t *testing.T) {
+	db, dsn := postgresFixture(t)
+	ctx := context.Background()
+	session, err := db.AcquireBOLD(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if err := session.Save(ctx, &service.BOLDAutoReport{DiscoveryStartBlock: 1}); err != nil {
+		t.Fatal(err)
+	}
+	records := []service.BOLDCampaignRecord{}
+	for id := uint64(1); id <= 5; id++ {
+		records = append(records, service.BOLDCampaignRecord{ID: id, CreationBlock: id, Start: 1, End: id * 100, FundingStatus: "verified_router_campaign_funding"})
+	}
+	if err := session.SaveDiscovery(ctx, 1, service.RegistryCheckpoint{Block: 10, Hash: common.HexToHash("0x10")}, records); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range records {
+		block := []uint64{20, 40, 50, 60, 80}[i]
+		if c.ID == 4 {
+			c.End = 50
+		}
+		if c.ID == 5 {
+			c.End = 200
+		}
+		value := "18.9967839408320912"
+		c.HistoricalAPR = &value
+		c.AllocationStatus = "historical_estimate_available"
+		if c.ID == 3 {
+			c.HistoricalAPR = nil
+		}
+		hash, root := common.BigToHash(new(big.Int).SetUint64(block)), common.HexToHash("0x123")
+		c.Allocation = &service.BOLDAllocationEvidence{CampaignID: c.ID, Vault: boldDBVault, Start: c.Start, End: c.End, SnapshotHash: hash, Publication: &service.BOLDPublicationEvidence{Root: root}, Valuation: &service.BOLDHistoricalValuation{Status: "estimate_available", AssetHistory: &service.BOLDAssetHistory{Status: "reconciled"}}}
+		if err := session.SaveResult(ctx, service.BOLDAutoResult{Campaign: c, SnapshotBlock: block, SnapshotHash: hash, Root: root}); err != nil {
+			t.Fatal(err)
+		}
+		// Discovery's end_timestamp is immutable for a real campaign. Adjust it here
+		// solely to exercise a later-confirmed observation of an older period.
+		if _, err := db.pool.Exec(ctx, `UPDATE stakedao_bold_campaigns SET end_timestamp=$1 WHERE campaign_id=$2`, int64(c.End), int64(c.ID)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopened, err := OpenRegistryPostgres(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	worker := service.NewBOLDAutomation(reopened) // no scheduler/RPC startup
+	for _, tc := range []struct{ block, id uint64 }{{19, 0}, {20, 1}, {39, 1}, {40, 2}, {70, 2}, {80, 5}, {100, 5}} {
+		readCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		got, err := worker.GetHistoricalYield(readCtx, boldDBVault, tc.block)
+		cancel()
+		if err != nil {
+			t.Fatal("yield read blocked on worker lease", err)
+		}
+		if tc.id == 0 {
+			if got.APR != nil {
+				t.Fatal("future confirmation returned")
+			}
+			continue
+		}
+		if got.APR == nil || *got.APR != "18.9967839408320912" || got.CampaignID == nil || *got.CampaignID != tc.id || *got.SnapshotBlock > tc.block {
+			t.Fatalf("wrong durable as-of selection %+v", got)
+		}
+	}
+}

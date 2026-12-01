@@ -3513,3 +3513,191 @@ func TestBOLDProviderRejectsUnconfirmedTargetAndParentRoots(t *testing.T) {
 		})
 	}
 }
+
+func boldCachedYieldFixture(id, end, confirmation uint64) BOLDAutoResult {
+	apr := "18.9967839408320912"
+	root := common.HexToHash("0x123")
+	hash := common.BigToHash(new(big.Int).SetUint64(confirmation))
+	return BOLDAutoResult{SnapshotBlock: confirmation, SnapshotHash: hash, Root: root, Campaign: BOLDCampaignRecord{ID: id, Start: end - 10, End: end, FundingStatus: "verified_router_campaign_funding", AllocationStatus: "historical_estimate_available", HistoricalAPR: &apr, Allocation: &BOLDAllocationEvidence{CampaignID: id, Vault: boldYieldVault, Start: end - 10, End: end, SnapshotHash: hash, Publication: &BOLDPublicationEvidence{Root: root, Status: "verified_historical_roots_full_tree_deltas_and_recipient_proofs", DistributionURL: "https://example.invalid/distribution.json", MerkleURL: "https://example.invalid/merkle.json"}, Valuation: &BOLDHistoricalValuation{Status: "estimate_available", Model: "event_replayed_assets_with_three_point_price_interpolation", AssetHistory: &BOLDAssetHistory{Status: "reconciled"}, Assumptions: []string{"historical_estimate_not_current_apr_not_apy"}}}}}
+}
+func TestBOLDYieldReaderSelectsHistoricalResultsWithoutWorkerLease(t *testing.T) {
+	ctx := context.Background()
+	store := newBOLDMemoryStore()
+	worker := NewBOLDAutomation(store)
+	worker.readers = func(context.Context) (BOLDCampaignStateReader, BOLDCampaignLogReader, func(), error) {
+		t.Fatal("yield read started RPC")
+		return nil, nil, nil, nil
+	}
+	worker.source = func() *boldPublicationSource { t.Fatal("yield read downloaded publications"); return nil }
+	session, err := store.AcquireBOLD(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close() // worker lease remains held for all reads
+	for i := uint64(1); i <= 30; i++ {
+		if err := session.SaveResult(ctx, boldCachedYieldFixture(i, i*10, i*100)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending := boldCachedYieldFixture(99, 999, 999)
+	pending.Campaign.HistoricalAPR = nil
+	_ = session.SaveResult(ctx, pending)
+	for _, tc := range []struct{ block, id uint64 }{{50, 0}, {100, 1}, {500, 5}, {3000, 30}} {
+		got, err := worker.GetHistoricalYield(ctx, boldYieldVault, tc.block)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.id == 0 {
+			if got.APR != nil || got.Status != "unavailable" {
+				t.Fatal("future publication leaked")
+			}
+			continue
+		}
+		if got.APR == nil || *got.APR != "18.9967839408320912" || got.CampaignID == nil || *got.CampaignID != tc.id || *got.SnapshotBlock > tc.block || got.Scope != "historical_additional_rewards" {
+			t.Fatalf("wrong as-of observation: %+v", got)
+		}
+	}
+	// Returned pointers/slices must not permit mutation of the memory cache.
+	r, err := store.LatestBOLDResult(ctx, boldYieldVault, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*r.Campaign.HistoricalAPR = "999"
+	r.Campaign.Allocation.Valuation.Assumptions[0] = "changed"
+	again, _ := worker.GetHistoricalYield(ctx, boldYieldVault, 500)
+	if *again.APR == "999" || again.Assumptions[0] == "changed" {
+		t.Fatal("reader exposed mutable cached state")
+	}
+	invalid := boldCachedYieldFixture(31, 310, 3100)
+	invalid.Campaign.Allocation.SnapshotHash = common.Hash{}
+	_ = session.SaveResult(ctx, invalid)
+	got, _ := worker.GetHistoricalYield(ctx, boldYieldVault, 3100)
+	if got.APR != nil || !strings.Contains(strings.Join(got.Reasons, ","), "invalid") {
+		t.Fatal("incoherent cached snapshot exposed APR")
+	}
+}
+
+type boldYieldStub func(context.Context, common.Address, uint64) (*dto.StakeDAOHistoricalYield, error)
+
+func (f boldYieldStub) GetHistoricalYield(ctx context.Context, v common.Address, b uint64) (*dto.StakeDAOHistoricalYield, error) {
+	return f(ctx, v, b)
+}
+func TestBOLDYieldEnrichmentPreservesPoolAPRAndRejectsFutureData(t *testing.T) {
+	s := NewStakeDAOService(nil)
+	s.chainID = 1
+	s.snapshotTime = 1000
+	apr, apy, crv := 1.5, 2.5, 1.5
+	pool := dto.StakeDAOPool{VaultAddress: boldYieldVault, GaugeAddress: boldRouteGauge, AssetAddress: boldYieldAsset, APR: &apr, APY: &apy, Yield: &dto.StakeDAOYieldBreakdown{IncludedInAPR: []string{"crv", "vaultExtra"}, CRV: dto.StakeDAOAPRComponent{APR: &crv}}}
+	for _, mode := range []string{"ready", "future_block", "future_period", "missing", "error"} {
+		t.Run(mode, func(t *testing.T) {
+			s.WithBOLDYieldReader(boldYieldStub(func(_ context.Context, v common.Address, b uint64) (*dto.StakeDAOHistoricalYield, error) {
+				if v != boldYieldVault || b != 500 {
+					t.Fatal("wrong request identity")
+				}
+				if mode == "error" {
+					return nil, errors.New("https://rpc.invalid/private-token")
+				}
+				if mode == "missing" {
+					return nil, nil
+				}
+				value := "18.99"
+				block, end := uint64(400), uint64(900)
+				if mode == "future_block" {
+					block = 501
+				}
+				if mode == "future_period" {
+					end = 1001
+				}
+				return &dto.StakeDAOHistoricalYield{APR: &value, SnapshotBlock: &block, PeriodEnd: &end}, nil
+			}))
+			s.addBOLDHistoricalYield(context.Background(), 500, &pool)
+			if pool.Yield.BOLDHistorical == nil || (mode == "ready") != (pool.Yield.BOLDHistorical.APR != nil) {
+				t.Fatalf("wrong component %+v", pool.Yield.BOLDHistorical)
+			}
+			if *pool.APR != 1.5 || *pool.APY != 2.5 || *pool.Yield.CRV.APR != 1.5 || !reflect.DeepEqual(pool.Yield.IncludedInAPR, []string{"crv", "vaultExtra"}) {
+				t.Fatal("historical APR entered current aggregation")
+			}
+			if strings.Contains(strings.Join(pool.Yield.BOLDHistorical.Reasons, ","), "private-token") {
+				t.Fatal("reader error exposed credentials")
+			}
+		})
+	}
+	s.WithBOLDYieldReader(boldYieldStub(func(context.Context, common.Address, uint64) (*dto.StakeDAOHistoricalYield, error) {
+		t.Fatal("BOLD reader called for unrelated pool")
+		return nil, nil
+	}))
+	pool.VaultAddress = common.HexToAddress("0x11")
+	pool.Yield.BOLDHistorical = nil
+	s.addBOLDHistoricalYield(context.Background(), 500, &pool)
+	if pool.Yield.BOLDHistorical != nil {
+		t.Fatal("unrelated pool enriched")
+	}
+}
+
+func TestStakeDAORequestWorkerReceivesBOLDReaderWithoutExtraRPC(t *testing.T) {
+	makeService := func() (*StakeDAOService, *fixtureRPC) {
+		s, f := newPoolFixture(t)
+		f.headerTime = 1000
+		f.vaults = map[common.Address]common.Address{boldRouteGauge: boldYieldVault}
+		f.assets = map[common.Address]common.Address{boldRouteGauge: boldYieldAsset}
+		f.logs = []types.Log{registration(t, f.controller, boldRouteGauge, boldYieldVault, boldYieldAsset, 124, 0)}
+		return s, f
+	}
+	baseline, oldRPC := makeService()
+	before, err := baseline.GetPools(context.Background(), "ethereum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, newRPC := makeService()
+	calls := 0
+	s.WithBOLDYieldReader(boldYieldStub(func(_ context.Context, v common.Address, b uint64) (*dto.StakeDAOHistoricalYield, error) {
+		calls++
+		if b != 4500 || v != boldYieldVault {
+			t.Fatal("snapshot not forwarded")
+		}
+		value := "18.99"
+		at, end := uint64(4400), uint64(900)
+		return &dto.StakeDAOHistoricalYield{APR: &value, Status: "historical_estimate_available", SnapshotBlock: &at, PeriodEnd: &end}, nil
+	}))
+	result, err := s.GetPools(context.Background(), "ethereum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || len(result.Pools) != 1 || result.Pools[0].Yield.BOLDHistorical == nil || *result.Pools[0].Yield.BOLDHistorical.APR != "18.99" {
+		t.Fatal("reader not copied to request worker")
+	}
+	if len(newRPC.callBlocks) != len(oldRPC.callBlocks) || len(newRPC.queries) != len(oldRPC.queries) || !reflect.DeepEqual(result.Pools[0].APR, before.Pools[0].APR) || !reflect.DeepEqual(result.Pools[0].APY, before.Pools[0].APY) {
+		t.Fatal("BOLD integration changed RPC counts or pool rates")
+	}
+	// The compact response remains the same six-field representation.
+	raw, _ := json.Marshal(result.Summary())
+	if strings.Contains(string(raw), "boldHistorical") {
+		t.Fatal("detailed history leaked into compact response")
+	}
+}
+
+func TestBOLDMemoryYieldReadsRaceWithWorkerUpdates(t *testing.T) {
+	store := newBOLDMemoryStore()
+	session, err := store.AcquireBOLD(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	_ = session.SaveResult(context.Background(), boldCachedYieldFixture(1, 100, 1000))
+	var wg sync.WaitGroup
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 100; i++ {
+				if _, err := store.LatestBOLDResult(context.Background(), boldYieldVault, 10000); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+	}
+	for i := 0; i < 100; i++ {
+		_ = session.SaveResult(context.Background(), boldCachedYieldFixture(uint64(i+1), uint64(i+100), uint64(i+1000)))
+	}
+	wg.Wait()
+}

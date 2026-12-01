@@ -1152,6 +1152,7 @@ func readBOLDAutoRoot(ctx context.Context, state BOLDCampaignStateReader, block 
 // Memory mode preserves functionality without DATABASE_URL; it explicitly
 // reports its non-durable storage rather than claiming a persisted cursor.
 type boldMemoryStore struct {
+	resultsMu    sync.RWMutex
 	lease        sync.Mutex
 	report       *BOLDAutoReport
 	results      map[uint64]BOLDAutoResult
@@ -1183,6 +1184,8 @@ func (s *boldMemorySession) Save(_ context.Context, r *BOLDAutoReport) error {
 	return nil
 }
 func (s *boldMemorySession) SaveDiscovery(_ context.Context, from uint64, to RegistryCheckpoint, records []BOLDCampaignRecord) error {
+	s.store.resultsMu.Lock()
+	defer s.store.resultsMu.Unlock()
 	r := s.store.report
 	if r == nil {
 		return ErrBOLDAutoStorage
@@ -1203,12 +1206,16 @@ func (s *boldMemorySession) SaveDiscovery(_ context.Context, from uint64, to Reg
 	return nil
 }
 func (s *boldMemorySession) ResetDiscovery(context.Context) error {
+	s.store.resultsMu.Lock()
+	defer s.store.resultsMu.Unlock()
 	s.store.report.Cursor = nil
 	s.store.results = map[uint64]BOLDAutoResult{}
 	s.store.publications = map[uint64][]byte{}
 	return nil
 }
 func (s *boldMemorySession) Pending(_ context.Context, timestamp uint64, now int64, root common.Hash, limit int) ([]BOLDAutoResult, error) {
+	s.store.resultsMu.RLock()
+	defer s.store.resultsMu.RUnlock()
 	out := []BOLDAutoResult{}
 	for _, r := range s.store.results {
 		if r.Campaign.End <= timestamp && r.Campaign.HistoricalAPR == nil && (r.RetryAfter <= now || r.AttemptRoot != root) {
@@ -1227,6 +1234,8 @@ func (s *boldMemorySession) Pending(_ context.Context, timestamp uint64, now int
 	return out, nil
 }
 func (s *boldMemorySession) Results(_ context.Context, limit int) ([]BOLDAutoResult, error) {
+	s.store.resultsMu.RLock()
+	defer s.store.resultsMu.RUnlock()
 	out := []BOLDAutoResult{}
 	for _, r := range s.store.results {
 		out = append(out, r)
@@ -1238,6 +1247,8 @@ func (s *boldMemorySession) Results(_ context.Context, limit int) ([]BOLDAutoRes
 	return out, nil
 }
 func (s *boldMemorySession) SaveResult(_ context.Context, r BOLDAutoResult) error {
+	s.store.resultsMu.Lock()
+	defer s.store.resultsMu.Unlock()
 	s.store.results[r.Campaign.ID] = r
 	return nil
 }

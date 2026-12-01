@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strconv"
 	"time"
 
 	service "ABIevm/internal/service/stakedao"
@@ -748,4 +749,36 @@ func (s *boldPostgresSession) SavePublication(ctx context.Context, id uint64, ra
 		return service.ErrBOLDAutoStorage
 	}
 	return nil
+}
+
+// LatestBOLDResult is a read-only pool query, independent of AcquireBOLD and
+// its long-lived worker lease. Confirmation block is filtered before LIMIT so
+// an older diagnostic request can select an earlier eligible campaign.
+func (r *RegistryPostgres) LatestBOLDResult(ctx context.Context, vault common.Address, asOfBlock uint64) (*service.BOLDAutoResult, error) {
+	if vault != boldDBVault || asOfBlock == 0 {
+		return nil, nil
+	}
+	var raw []byte
+	err := r.pool.QueryRow(ctx, `SELECT result FROM stakedao_bold_campaigns
+ WHERE chain_id=1 AND distributor=$1 AND vault=$2 AND complete
+ AND (result->>'snapshotBlock')::numeric>0 AND (result->>'snapshotBlock')::numeric<=$3::text::numeric
+ ORDER BY end_timestamp DESC,(result->>'snapshotBlock')::numeric DESC,campaign_id DESC LIMIT 1`, boldDBDistributor.Bytes(), vault.Bytes(), strconv.FormatUint(asOfBlock, 10)).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "42703") {
+			return nil, service.ErrBOLDAutoSchema
+		}
+		return nil, service.ErrBOLDAutoStorage
+	}
+	var result service.BOLDAutoResult
+	if json.Unmarshal(raw, &result) != nil {
+		return nil, service.ErrBOLDAutoStorage
+	}
+	return &result, nil
 }

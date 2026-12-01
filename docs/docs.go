@@ -113,7 +113,7 @@ const docTemplate = `{
         },
         "/reservesStakedao/{network}": {
             "get": {
-                "description": "По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. Gauge-проекция не прибавляется к APR. Merkl пока недоступен.",
+                "description": "По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. Для BOLD/USDC yieldBreakdown.boldHistorical читает проверенный исторический APR из сохранённых результатов без запуска RPC-расчёта BOLD. Компонент содержит период, root и блок подтверждения не позднее блока запроса. В apr пула включены crv и vaultExtra; исторический BOLD, gauge-проекция и торговая APY показаны отдельно.",
                 "consumes": [
                     "application/json"
                 ],
@@ -339,7 +339,7 @@ const docTemplate = `{
         },
         "/reservesStakedao/{network}/diagnostics": {
             "get": {
-                "description": "Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций и Postgres. Состав APR, цены, торговая APY поддержанных моделей, маршрут наград BOLD. weethFeeDays отдельно включает скан swaps и оценку fee APR только для weETH/WETH. Не более 5 RPC/с и 300 попыток.",
+                "description": "Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций и Postgres. Состав APR, цены, торговая APY поддержанных моделей, маршрут наград BOLD. Исторический BOLD-компонент читается из готовых результатов (Postgres/память), отдельно от текущего APR. weethFeeDays отдельно включает скан swaps и оценку fee APR только для weETH/WETH. Не более 5 RPC/с и 300 попыток.",
                 "produces": [
                     "application/json"
                 ],
@@ -976,6 +976,65 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.StakeDAOHistoricalYield": {
+            "type": "object",
+            "properties": {
+                "apr": {
+                    "type": "string"
+                },
+                "assumptions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "campaignId": {
+                    "type": "integer"
+                },
+                "distributionUrl": {
+                    "type": "string"
+                },
+                "merkleUrl": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "periodEnd": {
+                    "type": "integer"
+                },
+                "periodStart": {
+                    "type": "integer"
+                },
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "rewardToken": {
+                    "type": "string"
+                },
+                "root": {
+                    "type": "string"
+                },
+                "scope": {
+                    "type": "string"
+                },
+                "snapshotBlock": {
+                    "type": "integer"
+                },
+                "snapshotHash": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.StakeDAOPool": {
             "type": "object",
             "properties": {
@@ -1390,6 +1449,9 @@ const docTemplate = `{
         "dto.StakeDAOYieldBreakdown": {
             "type": "object",
             "properties": {
+                "boldHistorical": {
+                    "$ref": "#/definitions/dto.StakeDAOHistoricalYield"
+                },
                 "crv": {
                     "$ref": "#/definitions/dto.StakeDAOAPRComponent"
                 },

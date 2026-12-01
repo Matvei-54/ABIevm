@@ -46,13 +46,14 @@ func NewHandlerWithRegistry(store stakedao.RegistryStore) *Handler {
 	if available, ok := store.(stakedao.BOLDAutoStore); ok {
 		boldStore = available
 	}
+	boldAutomation := stakedao.NewBOLDAutomation(boldStore)
 	return &Handler{
 		evmService:     NewPlatformService(),
 		abiLoadFetcher: NewAbiLoadFetcher(),
 		curveService:   internal.NewCurveService(),
-		stakeDao:       stakedao.NewStakeDAOServiceWithRegistry(tokenPrices, store),
+		stakeDao:       stakedao.NewStakeDAOServiceWithRegistry(tokenPrices, store).WithBOLDYieldReader(boldAutomation),
 		boldCampaigns:  stakedao.InspectBOLDCampaigns,
-		boldAutomation: stakedao.NewBOLDAutomation(boldStore),
+		boldAutomation: boldAutomation,
 	}
 }
 
@@ -194,7 +195,7 @@ func (h *Handler) HandleGetCurveReserves(c echo.Context) error {
 }
 
 // @Summary      Получить пулы StakeDAO из блокчейна
-// @Description  По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. Gauge-проекция не прибавляется к APR. Merkl пока недоступен.
+// @Description  По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. Для BOLD/USDC yieldBreakdown.boldHistorical читает проверенный исторический APR из сохранённых результатов без запуска RPC-расчёта BOLD. Компонент содержит период, root и блок подтверждения не позднее блока запроса. В apr пула включены crv и vaultExtra; исторический BOLD, gauge-проекция и торговая APY показаны отдельно.
 // @Tags         StakeDao
 // @Accept       json
 // @Produce      json
@@ -226,7 +227,7 @@ func (h *Handler) HandleGetStakeDaoReserves(c echo.Context) error {
 }
 
 // @Summary      Диагностика выбранных пулов StakeDAO
-// @Description  Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций и Postgres. Состав APR, цены, торговая APY поддержанных моделей, маршрут наград BOLD. weethFeeDays отдельно включает скан swaps и оценку fee APR только для weETH/WETH. Не более 5 RPC/с и 300 попыток.
+// @Description  Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций и Postgres. Состав APR, цены, торговая APY поддержанных моделей, маршрут наград BOLD. Исторический BOLD-компонент читается из готовых результатов (Postgres/память), отдельно от текущего APR. weethFeeDays отдельно включает скан swaps и оценку fee APR только для weETH/WETH. Не более 5 RPC/с и 300 попыток.
 // @Tags         StakeDao
 // @Produce      json
 // @Param        network  path      string true "Поддерживаемая сеть: ethereum"

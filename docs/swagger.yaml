@@ -299,6 +299,45 @@ definitions:
       totalSupply:
         type: string
     type: object
+  dto.StakeDAOHistoricalYield:
+    properties:
+      apr:
+        type: string
+      assumptions:
+        items:
+          type: string
+        type: array
+      campaignId:
+        type: integer
+      distributionUrl:
+        type: string
+      merkleUrl:
+        type: string
+      model:
+        type: string
+      periodEnd:
+        type: integer
+      periodStart:
+        type: integer
+      reasons:
+        items:
+          type: string
+        type: array
+      rewardToken:
+        type: string
+      root:
+        type: string
+      scope:
+        type: string
+      snapshotBlock:
+        type: integer
+      snapshotHash:
+        type: string
+      source:
+        type: string
+      status:
+        type: string
+    type: object
   dto.StakeDAOPool:
     properties:
       accountantAddress:
@@ -574,6 +613,8 @@ definitions:
     type: object
   dto.StakeDAOYieldBreakdown:
     properties:
+      boldHistorical:
+        $ref: '#/definitions/dto.StakeDAOHistoricalYield'
       crv:
         $ref: '#/definitions/dto.StakeDAOAPRComponent'
       gaugeExtra:
@@ -1056,8 +1097,11 @@ paths:
         (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault.
         APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов,
         требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown
-        с окнами 7/30 дней, источниками, блоками и причинами недоступности. Gauge-проекция
-        не прибавляется к APR. Merkl пока недоступен.'
+        с окнами 7/30 дней, источниками, блоками и причинами недоступности. Для BOLD/USDC
+        yieldBreakdown.boldHistorical читает проверенный исторический APR из сохранённых
+        результатов без запуска RPC-расчёта BOLD. Компонент содержит период, root
+        и блок подтверждения не позднее блока запроса. В apr пула включены crv и vaultExtra;
+        исторический BOLD, gauge-проекция и торговая APY показаны отдельно.'
       parameters:
       - description: 'Поддерживаемая сеть: ethereum'
         in: path
@@ -1229,8 +1273,9 @@ paths:
     get:
       description: Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций
         и Postgres. Состав APR, цены, торговая APY поддержанных моделей, маршрут наград
-        BOLD. weethFeeDays отдельно включает скан swaps и оценку fee APR только для
-        weETH/WETH. Не более 5 RPC/с и 300 попыток.
+        BOLD. Исторический BOLD-компонент читается из готовых результатов (Postgres/память),
+        отдельно от текущего APR. weethFeeDays отдельно включает скан swaps и оценку
+        fee APR только для weETH/WETH. Не более 5 RPC/с и 300 попыток.
       parameters:
       - description: 'Поддерживаемая сеть: ethereum'
         in: path

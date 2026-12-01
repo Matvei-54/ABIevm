@@ -46,13 +46,35 @@ type StakeDAOPool struct {
 // Components have different scopes. Gauge projection is upstream of possible
 // vault distributions and must never be summed with vault-extra automatically.
 type StakeDAOYieldBreakdown struct {
-	Status        string               `json:"status"`
-	IncludedInAPR []string             `json:"includedInApr"`
-	CRV           StakeDAOAPRComponent `json:"crv"`
-	VaultExtra    StakeDAOAPRComponent `json:"vaultExtra"`
-	GaugeExtra    StakeDAOGaugeYield   `json:"gaugeExtra"`
-	Merkl         StakeDAOAPRComponent `json:"merkl"`
-	Trading       StakeDAOTradingYield `json:"trading"`
+	BOLDHistorical *StakeDAOHistoricalYield `json:"boldHistorical,omitempty"`
+	Status         string                   `json:"status"`
+	IncludedInAPR  []string                 `json:"includedInApr"`
+	CRV            StakeDAOAPRComponent     `json:"crv"`
+	VaultExtra     StakeDAOAPRComponent     `json:"vaultExtra"`
+	GaugeExtra     StakeDAOGaugeYield       `json:"gaugeExtra"`
+	Merkl          StakeDAOAPRComponent     `json:"merkl"`
+	Trading        StakeDAOTradingYield     `json:"trading"`
+}
+
+// A separately dated observation of additional BOLD rewards. APR is an exact
+// decimal string as in the automation report; it never enters IncludedInAPR.
+type StakeDAOHistoricalYield struct {
+	APR             *string        `json:"apr"`
+	Status          string         `json:"status"`
+	Source          string         `json:"source"`
+	Scope           string         `json:"scope"`
+	CampaignID      *uint64        `json:"campaignId"`
+	RewardToken     common.Address `json:"rewardToken" swaggertype:"string"`
+	PeriodStart     *uint64        `json:"periodStart"`
+	PeriodEnd       *uint64        `json:"periodEnd"`
+	SnapshotBlock   *uint64        `json:"snapshotBlock"`
+	SnapshotHash    *common.Hash   `json:"snapshotHash" swaggertype:"string"`
+	Root            *common.Hash   `json:"root" swaggertype:"string"`
+	Model           string         `json:"model,omitempty"`
+	DistributionURL string         `json:"distributionUrl,omitempty"`
+	MerkleURL       string         `json:"merkleUrl,omitempty"`
+	Assumptions     []string       `json:"assumptions,omitempty"`
+	Reasons         []string       `json:"reasons,omitempty"`
 }
 
 type StakeDAOAPRComponent struct {
