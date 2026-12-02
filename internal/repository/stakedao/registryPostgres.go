@@ -7,8 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"net"
+	"net/url"
 	"strconv"
+	"strings"
+	"syscall"
 	"time"
 
 	service "ABIevm/internal/service/stakedao"
@@ -22,38 +27,163 @@ import (
 type RegistryPostgres struct{ pool *pgxpool.Pool }
 
 // OpenRegistryPostgres validates connectivity/schema at startup. It never runs DDL.
-func OpenRegistryPostgres(ctx context.Context, url string) (*RegistryPostgres, error) {
-	config, err := pgxpool.ParseConfig(url)
+func OpenRegistryPostgres(ctx context.Context, connectionURL string) (*RegistryPostgres, error) {
+	config, err := parseRegistryPostgresConfig(connectionURL)
 	if err != nil {
-		return nil, errors.New("invalid DATABASE_URL")
+		return nil, err
 	}
 	config.MaxConns, config.MinConns = 5, 0
 	config.MaxConnLifetime, config.MaxConnIdleTime = 30*time.Minute, 5*time.Minute
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
-		return nil, service.ErrRegistryUnavailable
+		return nil, registryStartupFailure("connect", err)
 	}
-	if err = pool.Ping(ctx); err == nil {
-		// Reference required columns, not just table existence; missing migrations fail early.
-		_, err = pool.Exec(ctx, `SELECT s.decoder_version, s.last_scanned_hash, c.block_hash, e.event_kind
-   FROM registry_sync_state s LEFT JOIN registry_checkpoints c USING (chain_id,platform,registry_address)
-   LEFT JOIN registry_events e USING (chain_id,platform,registry_address) LIMIT 0`)
-	}
-	missingSwapSchema := false
-	if err == nil {
-		_, err = pool.Exec(ctx, `SELECT s.decoder_version,s.last_saved_block,s.last_saved_hash,r.from_block,r.through_hash,e.buyer_address,e.event_data
- FROM swap_streams s LEFT JOIN swap_scan_ranges r USING(chain_id,platform,pool_address,event_topic)
- LEFT JOIN swap_events e USING(chain_id,platform,pool_address,event_topic) LIMIT 0`)
-		missingSwapSchema = err != nil
-	}
-	if err != nil {
+	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		if missingSwapSchema {
-			return nil, errors.New("Postgres swap history schema unavailable; apply migrations/000002_swap_history.up.sql to the existing DATABASE_URL database")
-		}
-		return nil, errors.New("Postgres connection/schema unavailable; check DATABASE_URL and apply migrations/000001_registry.up.sql and 000002_swap_history.up.sql")
+		return nil, registryStartupFailure("connect", err)
+	}
+	// These are separate stages: an unreachable server is not evidence that a
+	// migration is missing. Raw pgx errors may contain credential-bearing DSNs.
+	if _, err := pool.Exec(ctx, `SELECT s.decoder_version, s.last_scanned_hash, c.block_hash, e.event_kind
+      FROM registry_sync_state s LEFT JOIN registry_checkpoints c USING (chain_id,platform,registry_address)
+      LEFT JOIN registry_events e USING (chain_id,platform,registry_address) LIMIT 0`); err != nil {
+		pool.Close()
+		return nil, registryStartupFailure("registry_schema", err)
+	}
+	if _, err := pool.Exec(ctx, `SELECT s.decoder_version,s.last_saved_block,s.last_saved_hash,r.from_block,r.through_hash,e.buyer_address,e.event_data
+      FROM swap_streams s LEFT JOIN swap_scan_ranges r USING(chain_id,platform,pool_address,event_topic)
+      LEFT JOIN swap_events e USING(chain_id,platform,pool_address,event_topic) LIMIT 0`); err != nil {
+		pool.Close()
+		return nil, registryStartupFailure("swap_schema", err)
 	}
 	return &RegistryPostgres{pool: pool}, nil
+}
+
+// parseRegistryPostgresConfig rejects URI escapes that pgx otherwise silently
+// treats as a keyword DSN, defaulting to a local socket/database. Values such as
+// passwords and percent-encoded backslashes are preserved verbatim.
+func parseRegistryPostgresConfig(text string) (*pgxpool.Config, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, invalidRegistryURL(false)
+	}
+	if strings.HasPrefix(text, `postgres\`) || strings.HasPrefix(text, `postgresql\`) {
+		return nil, invalidRegistryURL(true)
+	}
+	if strings.HasPrefix(text, "postgres://") || strings.HasPrefix(text, "postgresql://") {
+		parsed, err := url.Parse(text)
+		if err != nil {
+			return nil, invalidRegistryURL(false)
+		}
+		query, err := url.ParseQuery(parsed.RawQuery)
+		if err != nil {
+			return nil, invalidRegistryURL(false)
+		}
+		for key := range query {
+			if strings.Contains(key, `\`) {
+				return nil, invalidRegistryURL(true)
+			}
+		}
+	}
+	config, err := pgxpool.ParseConfig(text)
+	if err != nil {
+		return nil, invalidRegistryURL(false)
+	}
+	for key := range config.ConnConfig.RuntimeParams {
+		if key == "DATABASE_URL" || strings.ContainsAny(key, `\:/?@`) {
+			return nil, invalidRegistryURL(true)
+		}
+	}
+	return config, nil
+}
+func invalidRegistryURL(escaped bool) error {
+	if escaped {
+		return errors.New("invalid DATABASE_URL: literal backslash escapes found in connection syntax; use postgres://USER:PASSWORD@HOST:PORT/DB?sslmode=disable as the environment value")
+	}
+	return errors.New("invalid DATABASE_URL; check the connection URI or keyword DSN")
+}
+
+type postgresStartupError struct{ stage, reason, sqlState string }
+
+func (e *postgresStartupError) Error() string {
+	state := ""
+	if e.sqlState != "" {
+		state = " (SQLSTATE " + e.sqlState + ")"
+	}
+	hint := "check Postgres availability and DATABASE_URL"
+	switch e.reason {
+	case "connection_refused":
+		hint = "check that Postgres listens on the configured host/port"
+	case "connection_timeout":
+		hint = "check Postgres reachability and connection timeout"
+	case "dns_lookup_failed":
+		hint = "check the configured Postgres host"
+	case "authentication_failed":
+		hint = "check DATABASE_URL user/password and pg_hba.conf"
+	case "database_not_found":
+		hint = "check the database name in DATABASE_URL"
+	case "connection_parameter_rejected":
+		hint = "check DATABASE_URL query parameters and remove literal separator escapes"
+	case "permission_denied":
+		hint = "check schema/table privileges for the configured database user"
+	case "schema_missing":
+		migration := "migrations/000001_registry.up.sql"
+		if e.stage == "swap_schema" {
+			migration = "migrations/000002_swap_history.up.sql"
+		}
+		hint = "check the selected database and search_path; required schema: " + migration
+	}
+	return fmt.Sprintf("Postgres startup failed at %s: %s%s; %s", e.stage, e.reason, state, hint)
+}
+
+// Do not retain or unwrap the original error: pgx/PG may embed the DSN,
+// passwords or arbitrary rejected parameter names in its diagnostic fields.
+func registryStartupFailure(stage string, err error) error {
+	e := &postgresStartupError{stage: stage, reason: "connection_failed"}
+	if stage != "connect" {
+		e.reason = "schema_check_failed"
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		e.reason = "connection_timeout"
+	case errors.Is(err, context.Canceled):
+		e.reason = "startup_canceled"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		e.reason = "connection_refused"
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		e.reason = "dns_lookup_failed"
+	}
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		valid := len(pg.Code) == 5
+		for _, r := range pg.Code {
+			if !(r >= '0' && r <= '9' || r >= 'A' && r <= 'Z') {
+				valid = false
+			}
+		}
+		if valid {
+			e.sqlState = pg.Code
+		}
+		switch pg.Code {
+		case "28P01", "28000":
+			e.reason = "authentication_failed"
+		case "3D000":
+			e.reason = "database_not_found"
+		case "42501":
+			e.reason = "permission_denied"
+		case "42704", "22023":
+			if stage == "connect" {
+				e.reason = "connection_parameter_rejected"
+			}
+		case "42P01", "42703":
+			if stage != "connect" {
+				e.reason = "schema_missing"
+			}
+		}
+	}
+	return e
 }
 
 func (r *RegistryPostgres) Close() { r.pool.Close() }

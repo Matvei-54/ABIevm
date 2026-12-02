@@ -1,5 +1,49 @@
 # StakeDAO: текущее состояние интеграции
 
+## Диагностика запуска Postgres — 2 декабря 2026
+
+`Postgres connection/schema unavailable` было общим сообщением для ошибок
+подключения и схемы. По нему нельзя было определить, отсутствуют ли миграции.
+Запуск теперь различает этапы `connect`, `registry_schema`, `swap_schema` и
+показывает безопасный reason / SQLSTATE. Пароль, исходный DSN и сообщения
+Postgres с произвольным текстом в лог не попадают. Сами SQL-проверки схемы
+и требуемые миграции не изменены; DDL автоматически не выполняется.
+
+В табличном редакторе переменных IDE имя — `DATABASE_URL`, значение:
+
+```text
+postgres://postgres:YOUR_PASSWORD@127.0.0.1:5432/abievm?sslmode=disable
+```
+
+Буквальные `postgres\://` и `sslmode\=disable` внутри значения некорректны.
+`pgx` может принять такую строку за keyword DSN и использовать параметры
+подключения по умолчанию вместо указанной базы. Новая проверка отклоняет её
+до подключения. Если IDE экранирует только свёрнутое представление настроек,
+проверяйте значение в таблице: важны символы, реально переданные процессу.
+Значения паролей не переписываются; `%5C` в URI и корректные keyword DSN поддержаны.
+
+Типовые сообщения:
+
+- `connect: connection_refused` / `connection_timeout` — сервер, host/port, доступность;
+- `connect: authentication_failed` — пользователь, пароль или pg_hba.conf;
+- `connect: database_not_found` — имя базы;
+- `connect: connection_parameter_rejected` — параметры подключения;
+- `registry_schema: schema_missing` — выбранная база/search_path и схема 000001;
+- `swap_schema: schema_missing` — выбранная база/search_path и схема 000002;
+- `permission_denied` — права на схему/таблицы.
+
+Для проверки выбранного подключения в SQL-клиенте под тем же пользователем:
+
+```sql
+SELECT current_database(), current_user, current_schema(), current_setting('search_path');
+SELECT to_regclass('registry_sync_state'), to_regclass('swap_streams');
+```
+
+Проверены правильная и буквально экранированная строка, сохранение паролей,
+ошибки целевой базы/роли/параметра/search_path на отдельном Postgres, а также
+обычный запуск с существующей схемой. Рабочие данные пользователя не меняются.
+
+
 ## BOLD в общем ответе сервиса — 1 декабря 2026
 
 Расчёт остался в `boldCampaigns.go`, фоновое обновление — в `boldAutomation.go`.

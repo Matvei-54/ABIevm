@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"math/big"
+	"net"
 	"net/url"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -633,5 +636,104 @@ func TestBOLDHistoricalReadIsIndependentOfWorkerLeaseAndAsOfBlock(t *testing.T) 
 		if got.APR == nil || *got.APR != "18.9967839408320912" || got.CampaignID == nil || *got.CampaignID != tc.id || *got.SnapshotBlock > tc.block {
 			t.Fatalf("wrong durable as-of selection %+v", got)
 		}
+	}
+}
+
+func TestPostgresRejectsEscapedURIWithoutChangingPasswords(t *testing.T) {
+	for _, text := range []string{`postgres\://user:private-key@127.0.0.1:5432/db?sslmode\\\\=disable`, `postgresql\://user:private-key@localhost/db`, `postgres://user:private-key@localhost/db?sslmode\=disable`, `postgres://user:private-key@localhost/db?sslmode%5c=disable`, `DATABASE_URL=postgres://user:private-key@localhost/db?sslmode=disable`, ``} {
+		_, err := parseRegistryPostgresConfig(text)
+		if err == nil || strings.Contains(err.Error(), "private-key") || strings.Contains(err.Error(), "user:") {
+			t.Fatalf("escaped URI accepted or credentials exposed: %v", err)
+		}
+	}
+	for _, tc := range []struct{ text, password string }{
+		{`postgres://user:private-key@127.0.0.1:5432/abievm?sslmode=disable`, "private-key"},
+		{`postgresql://user:private%5Ckey@127.0.0.1:5432/abievm?sslmode=disable`, "private\\key"},
+		{`host=127.0.0.1 port=5432 dbname=abievm user=user password='private\\key' sslmode=disable`, "private\\key"},
+	} {
+		config, err := parseRegistryPostgresConfig(tc.text)
+		if err != nil {
+			t.Fatal("valid configuration rejected", err)
+		}
+		if config.ConnConfig.Host != "127.0.0.1" || config.ConnConfig.Database != "abievm" || config.ConnConfig.Port != 5432 || config.ConnConfig.Password != tc.password || config.ConnConfig.TLSConfig != nil {
+			t.Fatal("valid connection target or password changed")
+		}
+	}
+}
+
+func TestPostgresStartupDiagnosticsIdentifyStageWithoutSecrets(t *testing.T) {
+	for _, tc := range []struct {
+		stage             string
+		err               error
+		reason, migration string
+	}{
+		{"connect", &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, "connection_refused", ""},
+		{"connect", context.DeadlineExceeded, "connection_timeout", ""},
+		{"connect", &net.DNSError{Err: "private-key"}, "dns_lookup_failed", ""},
+		{"connect", &pgconn.PgError{Code: "28P01", Message: "private-key", Detail: "private-key"}, "authentication_failed", ""},
+		{"connect", &pgconn.PgError{Code: "3D000", Message: "private-key"}, "database_not_found", ""},
+		{"connect", &pgconn.PgError{Code: "42704", Message: "private-key"}, "connection_parameter_rejected", ""},
+		{"registry_schema", &pgconn.PgError{Code: "42P01", Message: "private-key"}, "schema_missing", "000001_registry.up.sql"},
+		{"swap_schema", &pgconn.PgError{Code: "42703", Message: "private-key"}, "schema_missing", "000002_swap_history.up.sql"},
+		{"registry_schema", &pgconn.PgError{Code: "42501", Message: "private-key"}, "permission_denied", ""},
+		{"connect", &pgconn.PgError{Code: "private-key", Message: "private-key"}, "connection_failed", ""},
+	} {
+		err := registryStartupFailure(tc.stage, tc.err)
+		var detail *postgresStartupError
+		if !errors.As(err, &detail) || detail.stage != tc.stage || detail.reason != tc.reason || strings.Contains(err.Error(), "private-key") {
+			t.Fatal("incorrect or unsafe startup diagnostic", err)
+		}
+		if tc.migration != "" {
+			if !strings.Contains(err.Error(), tc.migration) {
+				t.Fatal("missing precise migration hint", err)
+			}
+		} else if strings.Contains(err.Error(), "migrations/") {
+			t.Fatal("connection/permission failure incorrectly attributed to migrations", err)
+		}
+	}
+}
+
+func TestPostgresStartupSeparatesWrongTargetFromMissingSchema(t *testing.T) {
+	_, dsn := postgresFixture(t)
+	ctx := context.Background()
+	base, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, stage, reason string
+		change              func(*url.URL)
+	}{
+		{"database", "connect", "database_not_found", func(u *url.URL) { u.Path = "/missing_" + u.Query().Get("search_path") }},
+		{"role", "connect", "authentication_failed", func(u *url.URL) { u.User = url.UserPassword("missing_"+u.Query().Get("search_path"), "private-key") }},
+		{"parameter", "connect", "connection_parameter_rejected", func(u *url.URL) {
+			q := u.Query()
+			q.Set("nonexistent_startup_parameter", "private-key")
+			u.RawQuery = q.Encode()
+		}},
+		{"search_path", "registry_schema", "schema_missing", func(u *url.URL) {
+			q := u.Query()
+			q.Set("search_path", "missing_"+q.Get("search_path"))
+			u.RawQuery = q.Encode()
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := *base
+			tc.change(&target)
+			opened, err := OpenRegistryPostgres(ctx, target.String())
+			if opened != nil {
+				opened.Close()
+			}
+			var detail *postgresStartupError
+			if !errors.As(err, &detail) || detail.stage != tc.stage || detail.reason != tc.reason {
+				t.Fatal("wrong startup diagnosis", err)
+			}
+			if strings.Contains(err.Error(), "private-key") {
+				t.Fatal("credential leaked")
+			}
+			if tc.stage == "connect" && strings.Contains(err.Error(), "migrations/") {
+				t.Fatal("connection problem reported as missing migration", err)
+			}
+		})
 	}
 }
