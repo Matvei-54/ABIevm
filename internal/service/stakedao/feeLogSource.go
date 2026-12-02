@@ -65,8 +65,8 @@ func verifyFeeLogHeader(ctx context.Context, source stakeDAORPC, want *types.Hea
 	return nil
 }
 
-// Only used by the explicit weETH fee-history diagnostic. All prices, contract
-// calls, state endpoints and registry discovery continue to use the primary RPC.
+// Only used by the explicit weETH fee-history diagnostic. Full registry reads
+// use openRegistryLogSource; prices and contract state stay on the primary RPC.
 func (s *StakeDAOService) openFeeLogSource(ctx context.Context, start, end *types.Header) (stakeDAORPC, func(), error) {
 	noop := func() {}
 	if s.feeLogsRPCURL == "" {

@@ -210,12 +210,30 @@ func (s *StakeDAOService) getPoolsSelected(ctx context.Context, network string, 
 			}
 			fromBlock, logsToBlock = sample.fromBlock, sample.toBlock
 		}
+		var registryClient registryChainReader = s.client
+		if sample == nil && s.feeLogsRPCURL != "" {
+			progress.setStage("registry_logs_rpc")
+			var closeLogs func()
+			registryClient, closeLogs, err = s.openRegistryLogSource(ctx, header)
+			if err != nil {
+				return nil, err
+			}
+			defer closeLogs()
+		}
 		if sample == nil && s.registry != nil {
 			progress.setStage("registry_sync")
-			vaults, err = s.registry.SyncAndList(ctx, s.client, RegistryKey{ChainID: s.chainID, Platform: "stakedao", Controller: s.controller}, fromBlock, toBlock)
+			vaults, err = s.registry.SyncAndList(ctx, registryClient, RegistryKey{ChainID: s.chainID, Platform: "stakedao", Controller: s.controller}, fromBlock, toBlock)
 		} else {
 			progress.setStage("discovery")
-			vaults, err = DiscoverStakeDAOVaults(ctx, s.client, s.controller, fromBlock, logsToBlock)
+			vaults, err = DiscoverStakeDAOVaults(ctx, registryClient, s.controller, fromBlock, logsToBlock)
+		}
+		if err == nil && sample == nil && s.feeLogsRPCURL != "" {
+			// Check the unfinalized tail too before using its registrations.
+			var verified *types.Header
+			verified, err = registryClient.HeaderByNumber(ctx, block)
+			if err == nil && verified.Hash() != header.Hash() {
+				err = fmt.Errorf("%w: registry logs snapshot changed", ErrRPCUnavailable)
+			}
 		}
 	}
 	if err != nil {

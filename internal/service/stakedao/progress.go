@@ -55,6 +55,7 @@ type rpcFailure struct {
 	method, stage, kind string
 	httpStatus          int
 	code                *int
+	maxBlockRange       *uint64
 }
 
 func newLoadProgress(logger *slog.Logger, network string, sample bool) *loadProgress {
@@ -182,6 +183,9 @@ func (p *loadProgress) report(event string, err error) {
 		if failure.code != nil {
 			attrs = append(attrs, "first_rpc_error_code", *failure.code)
 		}
+		if failure.maxBlockRange != nil {
+			attrs = append(attrs, "first_rpc_max_block_range", *failure.maxBlockRange)
+		}
 	}
 	if err != nil {
 		failure := safeFailure(err)
@@ -277,6 +281,14 @@ func (p *loadProgress) beginRPC(method string) func(error) {
 			}
 			if p.firstErr == nil {
 				failure := &rpcFailure{method: method, stage: p.stage, kind: safeFailure(err)}
+				if method == "eth_getLogs" {
+					// Reuse the reviewed classifier; never infer a range limit
+					// from HTTP 400 alone or log the provider's raw message.
+					info := classifySwapHistoryFailure(err, 0, 0).details
+					if info.Kind == "rpc_log_range_limit" {
+						failure.kind, failure.maxBlockRange = info.Kind, info.ProviderMaxBlockRange
+					}
+				}
 				var httpErr rpc.HTTPError
 				if errors.As(err, &httpErr) {
 					failure.httpStatus = httpErr.StatusCode

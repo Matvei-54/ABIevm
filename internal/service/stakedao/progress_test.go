@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -107,6 +108,35 @@ func TestSuccessfulLoadReportsCompletedStagesAndCounts(t *testing.T) {
 	last := records[len(records)-1]
 	if !stages["pools"] || !stages["prices"] || last["event"] != "completed" || last["stage"] != "verify_snapshot" || last["ranges_done"] != float64(3) || last["pools_loaded"] != float64(1) || last["rpc_active"] != float64(0) || last["rpc_calls"].(float64) < 1 {
 		t.Fatalf("incomplete progress counters: %+v", last)
+	}
+}
+
+func TestLogRangeLimitDiagnosticsRequireProviderEvidenceAndHideBody(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		t.Run(fmt.Sprint(explicit), func(t *testing.T) {
+			buffer := captureLoadLogs(t)
+			s, fixture := newPoolFixture(t)
+			body := "private-api-key"
+			if explicit {
+				body += ": eth_getLogs is limited to up to a 10 block range"
+			}
+			fixture.filterFailure = rpc.HTTPError{StatusCode: 400, Body: []byte(body)}
+			if result, err := s.GetPools(context.Background(), "ethereum"); err == nil || result != nil {
+				t.Fatal("rejected logs returned success")
+			}
+			if strings.Contains(buffer.String(), "private-api-key") || strings.Contains(buffer.String(), body) {
+				t.Fatal("raw provider message leaked")
+			}
+			records := loadLogRecords(t, buffer)
+			last := records[len(records)-1]
+			if explicit {
+				if last["first_rpc_failure"] != "rpc_log_range_limit" || last["first_rpc_max_block_range"] != float64(10) {
+					t.Fatalf("explicit provider limit missing: %+v", last)
+				}
+			} else if last["first_rpc_failure"] != "load_error" || last["first_rpc_max_block_range"] != nil {
+				t.Fatal("HTTP 400 guessed as a range limit")
+			}
+		})
 	}
 }
 
