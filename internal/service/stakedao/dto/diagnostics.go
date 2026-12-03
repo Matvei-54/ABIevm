@@ -47,28 +47,30 @@ type WeETHFeeEstimate struct {
 // A sampled historical estimate, not a reconstruction of actual per-operation
 // fees. Its APY is hypothetical annualized compounding of the observed fee return.
 type WeETHHistoricalFeeEstimate struct {
-	Status                string           `json:"status"`
-	Model                 string           `json:"model"`
-	Scope                 string           `json:"scope"`
-	WindowDays            int              `json:"windowDays"`
-	StartBlock            uint64           `json:"startBlock"`
-	EndBlock              uint64           `json:"endBlock"`
-	StartBlockHash        common.Hash      `json:"startBlockHash" swaggertype:"string"`
-	EndBlockHash          common.Hash      `json:"endBlockHash" swaggertype:"string"`
-	StartTimestamp        uint64           `json:"startTimestamp"`
-	EndTimestamp          uint64           `json:"endTimestamp"`
-	Reasons               []string         `json:"reasons,omitempty"`
-	Assumptions           []string         `json:"assumptions"`
-	EstimatedAPR          *float64         `json:"estimatedApr"`
-	EstimatedAPY          *float64         `json:"estimatedApy"`
-	ObservedReturnPercent *float64         `json:"observedReturnPercent"`
-	EstimatedLPFeesETH    *string          `json:"estimatedLpFeesEth"`
-	SampleCount           int              `json:"sampleCount"`
-	MaxSampleGapSeconds   uint64           `json:"maxSampleGapSeconds"`
-	Samples               []WeETHFeeSample `json:"samples"`
+	Liquidity             *WeETHLiquidityHistory `json:"liquidity,omitempty"`
+	Status                string                 `json:"status"`
+	Model                 string                 `json:"model"`
+	Scope                 string                 `json:"scope"`
+	WindowDays            int                    `json:"windowDays"`
+	StartBlock            uint64                 `json:"startBlock"`
+	EndBlock              uint64                 `json:"endBlock"`
+	StartBlockHash        common.Hash            `json:"startBlockHash" swaggertype:"string"`
+	EndBlockHash          common.Hash            `json:"endBlockHash" swaggertype:"string"`
+	StartTimestamp        uint64                 `json:"startTimestamp"`
+	EndTimestamp          uint64                 `json:"endTimestamp"`
+	Reasons               []string               `json:"reasons,omitempty"`
+	Assumptions           []string               `json:"assumptions"`
+	EstimatedAPR          *float64               `json:"estimatedApr"`
+	EstimatedAPY          *float64               `json:"estimatedApy"`
+	ObservedReturnPercent *float64               `json:"observedReturnPercent"`
+	EstimatedLPFeesETH    *string                `json:"estimatedLpFeesEth"`
+	SampleCount           int                    `json:"sampleCount"`
+	MaxSampleGapSeconds   uint64                 `json:"maxSampleGapSeconds"`
+	Samples               []WeETHFeeSample       `json:"samples"`
 }
 
 type WeETHFeeSample struct {
+	LPSupply           string      `json:"lpSupply"`
 	BlockNumber        uint64      `json:"blockNumber"`
 	BlockHash          common.Hash `json:"blockHash" swaggertype:"string"`
 	Timestamp          uint64      `json:"timestamp"`
@@ -76,6 +78,35 @@ type WeETHFeeSample struct {
 	WeETHRate          string      `json:"weethRate"`
 	DynamicFeeFraction string      `json:"dynamicFeeFraction"`
 	AdminFeeFraction   string      `json:"adminFeeFraction"`
+}
+
+type WeETHLiquidityHistory struct {
+	Storage     *SwapStorageStats     `json:"storage,omitempty"`
+	Status      string                `json:"status"`
+	Source      string                `json:"source"`
+	Reasons     []string              `json:"reasons,omitempty"`
+	RangesRead  int                   `json:"rangesRead"`
+	Events      []WeETHLiquidityEvent `json:"events"`
+	BlockStates []WeETHLiquidityBlock `json:"blockStates"`
+}
+type WeETHLiquidityEvent struct {
+	Kind             string         `json:"kind"`
+	BlockNumber      uint64         `json:"blockNumber"`
+	BlockHash        common.Hash    `json:"blockHash" swaggertype:"string"`
+	Timestamp        uint64         `json:"timestamp"`
+	TransactionHash  common.Hash    `json:"transactionHash" swaggertype:"string"`
+	TransactionIndex uint           `json:"transactionIndex"`
+	LogIndex         uint           `json:"logIndex"`
+	Provider         common.Address `json:"provider" swaggertype:"string"`
+	LPAmount         string         `json:"lpAmount"`
+	SupplyBefore     string         `json:"supplyBefore"`
+	SupplyAfter      string         `json:"supplyAfter"`
+}
+type WeETHLiquidityBlock struct {
+	BlockNumber           uint64 `json:"blockNumber"`
+	CapitalBeforeBlockETH string `json:"capitalBeforeBlockEth"`
+	CapitalAfterBlockETH  string `json:"capitalAfterBlockEth"`
+	BlockCapitalDeltaETH  string `json:"blockCapitalDeltaEth"`
 }
 
 type SwapStorageStats struct {

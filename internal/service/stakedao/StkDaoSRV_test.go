@@ -1735,6 +1735,8 @@ func (f *feeModelRPC) CallContract(ctx context.Context, c ethereum.CallMsg, b *b
 				values = []interface{}{weETHFeeCoins[i]}
 			case "balances":
 				values = []interface{}{new(big.Int).Mul(big.NewInt(100), big.NewInt(1000000000000000000))}
+			case "totalSupply":
+				values = []interface{}{new(big.Int).Mul(big.NewInt(100), big.NewInt(1000000000000000000))}
 			case "decimals":
 				values = []interface{}{uint8(18)}
 			case "stored_rates":
@@ -1847,9 +1849,16 @@ func TestWeETHFeeHistoryIsOptionalCompleteAndSeparateFromAPY(t *testing.T) {
 			if d.Status != "estimate_available" || d.Swaps == nil || *d.Swaps != 0 || d.EstimatedAPR == nil || *d.EstimatedAPR != 0 || d.RangesDone != d.RangesTotal || d.RangesTotal != 34 || d.CoveredSeconds == nil || *d.CoveredSeconds != 7*86400 {
 				t.Fatalf("wrong verified window: %+v", d)
 			}
-			sort.Slice(rpc.scans, func(i, j int) bool { return rpc.scans[i].FromBlock.Cmp(rpc.scans[j].FromBlock) < 0 })
-			previous := *d.StartBlock
+			var swapScans []ethereum.FilterQuery
+			parsed, _ := abi.JSON(strings.NewReader(weETHFeeABI))
 			for _, q := range rpc.scans {
+				if q.Topics[0][0] == parsed.Events["TokenExchange"].ID {
+					swapScans = append(swapScans, q)
+				}
+			}
+			sort.Slice(swapScans, func(i, j int) bool { return swapScans[i].FromBlock.Cmp(swapScans[j].FromBlock) < 0 })
+			previous := *d.StartBlock
+			for _, q := range swapScans {
 				if q.FromBlock.Uint64() != previous+1 || q.ToBlock.Uint64()-q.FromBlock.Uint64() >= 1500 || len(q.Addresses) != 1 || q.Addresses[0] != weETHFeePool {
 					t.Fatal("gap/overlap/unbounded query")
 				}
@@ -2010,7 +2019,7 @@ func TestWeETHSeparateLogRPCUsesSharedBudgetAndVerifiesHistory(t *testing.T) {
 	p := dto.StakeDAOPool{GaugeAddress: weETHFeeGauge, AssetAddress: weETHFeePool, ProtocolID: "0xc715e373"}
 	s.addWeETHFeeEstimate(context.Background(), h, 1, &p)
 	d := p.Diagnostics.WeETHFees
-	if d.Status != "estimate_available" || d.LogSource != "configured_logs_rpc" || !d.LogSourceVerified || len(primary.scans) != 0 || len(source.scans) != 5 || !source.closed || primary.closed || p.APY != nil {
+	if d.Status != "estimate_available" || d.LogSource != "configured_logs_rpc" || !d.LogSourceVerified || len(primary.scans) != 0 || len(source.scans) != 10 || !source.closed || primary.closed || p.APY != nil {
 		t.Fatalf("incorrect source routing/lifecycle: %+v", d)
 	}
 	if budget.remaining >= 300-5 {

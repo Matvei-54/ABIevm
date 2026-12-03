@@ -661,6 +661,29 @@ func TestPostgresRejectsEscapedURIWithoutChangingPasswords(t *testing.T) {
 	}
 }
 
+func TestPostgresLPLiquidityRoundTripUsesExistingSwapSchema(t *testing.T) {
+	r, _ := postgresFixture(t)
+	ctx := context.Background()
+	key := service.SwapKey{ChainID: 1, Platform: "stakedao", Pool: common.HexToAddress("0xdb74dfdd3bb46be8ce6c33dc9d82777bcfc3ded5"), Event: crypto.Keccak256Hash([]byte("Transfer(address,address,uint256)"))}
+	session, err := r.AcquireSwaps(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	l := types.Log{Address: key.Pool, BlockNumber: 90, BlockHash: common.HexToHash("0xa1"), TxHash: common.HexToHash("0xb1"), TxIndex: 2, Index: 3, Topics: []common.Hash{key.Event, common.HexToHash("0x123"), {}}, Data: new(big.Int).Mul(big.NewInt(10), big.NewInt(1000000000000000000)).FillBytes(make([]byte, 32))}
+	if err := session.SaveSwapRange(ctx, 1, service.RegistryCheckpoint{Block: 100, Hash: common.HexToHash("0xc1")}, []types.Log{l}); err != nil {
+		t.Fatal("LP stream could not use existing 000002 schema", err)
+	}
+	rows, err := session.Swaps(ctx, 1, 100)
+	if err != nil || len(rows) != 1 || rows[0].Topics[2] != l.Topics[2] || rows[0].Topics[1] != l.Topics[1] || rows[0].TxHash != l.TxHash || rows[0].Index != l.Index || new(big.Int).SetBytes(rows[0].Data).Cmp(new(big.Int).SetBytes(l.Data)) != 0 {
+		t.Fatal("LP event changed in PostgreSQL round trip", err)
+	}
+	var size int
+	if err := r.pool.QueryRow(ctx, `SELECT octet_length(event_data) FROM swap_events WHERE event_topic=$1`, key.Event.Bytes()).Scan(&size); err != nil || size != 128 {
+		t.Fatal("LP payload violates unchanged column constraint", err)
+	}
+}
+
 func TestPostgresStartupDiagnosticsIdentifyStageWithoutSecrets(t *testing.T) {
 	for _, tc := range []struct {
 		stage             string

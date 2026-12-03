@@ -523,7 +523,11 @@ func (s *swapSession) SaveSwapRange(ctx context.Context, from uint64, end servic
 	defer rollback(tx)
 	batch := &pgx.Batch{}
 	for _, l := range logs {
-		args := append(s.args(), int64(l.BlockNumber), l.BlockHash.Bytes(), l.TxHash.Bytes(), int64(l.TxIndex), int64(l.Index), l.Topics[1][12:], l.Data)
+		payload, err := service.EncodeStoredPoolEvent(s.key, l)
+		if err != nil {
+			return err
+		}
+		args := append(s.args(), int64(l.BlockNumber), l.BlockHash.Bytes(), l.TxHash.Bytes(), int64(l.TxIndex), int64(l.Index), l.Topics[1][12:], payload)
 		batch.Queue(`INSERT INTO swap_events(chain_id,platform,pool_address,event_topic,block_number,block_hash,transaction_hash,transaction_index,log_index,buyer_address,event_data)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
  ON CONFLICT(chain_id,platform,pool_address,event_topic,block_number,log_index) DO UPDATE SET event_data=EXCLUDED.event_data
@@ -643,7 +647,11 @@ func (s *swapSession) Swaps(ctx context.Context, from, to uint64) ([]types.Log, 
 		if e = rows.Scan(&block, &bh, &th, &ti, &li, &buyer, &data); e != nil {
 			return nil, storageError(e)
 		}
-		result = append(result, types.Log{Address: s.key.Pool, BlockNumber: uint64(block), BlockHash: common.BytesToHash(bh), TxHash: common.BytesToHash(th), TxIndex: uint(ti), Index: uint(li), Topics: []common.Hash{s.key.Event, common.BytesToHash(buyer)}, Data: data})
+		topics, payload, err := service.DecodeStoredPoolEvent(s.key, buyer, data)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, types.Log{Address: s.key.Pool, BlockNumber: uint64(block), BlockHash: common.BytesToHash(bh), TxHash: common.BytesToHash(th), TxIndex: uint(ti), Index: uint(li), Topics: topics, Data: payload})
 		if len(result) > 50000 {
 			return nil, errors.New("swap event count exceeds diagnostic limit")
 		}

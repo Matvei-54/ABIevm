@@ -23,6 +23,7 @@ func TestHistoricalWeETHFeesUsePerTradeCapitalAndExcludeUnderlyingGrowth(t *test
 		return weETHHistoricalPoint{&types.Header{Number: big.NewInt(block), Time: uint64(timestamp)}, weETHFeeReference{
 			capital: decimal.RequireFromString(capital), rates: [2]decimal.Decimal{decimal.NewFromInt(1), decimal.RequireFromString(rate)},
 			fee: decimal.RequireFromString(fee), admin: decimal.RequireFromString("0.5"),
+			lpSupply: new(big.Int).Mul(big.NewInt(100), big.NewInt(1000000000000000000)),
 		}}
 	}
 	points := []weETHHistoricalPoint{point(100, 1000, "100", "2", "0.001"), point(300, 1200, "200", "4", "0.003")}
@@ -129,7 +130,7 @@ func (f *historicalWeETHFixture) FilterLogs(_ context.Context, q ethereum.Filter
 	f.scans = append(f.scans, q)
 	var rows []types.Log
 	for _, entry := range f.logs {
-		if entry.BlockNumber >= q.FromBlock.Uint64() && entry.BlockNumber <= q.ToBlock.Uint64() {
+		if entry.BlockNumber >= q.FromBlock.Uint64() && entry.BlockNumber <= q.ToBlock.Uint64() && len(entry.Topics) > 0 && entry.Topics[0] == q.Topics[0][0] {
 			rows = append(rows, entry)
 		}
 	}

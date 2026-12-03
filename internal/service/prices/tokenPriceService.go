@@ -171,9 +171,17 @@ func (s *TokenPriceService) ensurePrices(ctx context.Context, chainID int64, tok
 	} else {
 		quotes, fetchErr = s.source.Fetch(ctx, chainID, missing)
 	}
+	storeCtx := ctx
+	if ctx.Err() != nil && len(quotes) > 0 {
+		// A bounded resolver may return valid completed quotes at its deadline.
+		// Keep those results without extending any price/validity timestamps.
+		var cancel context.CancelFunc
+		storeCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+	}
 	for _, token := range missing {
 		if quote, ok := quotes[token]; ok {
-			if err := s.store.Set(ctx, TokenKey{ChainID: chainID, Address: token}, quote); err != nil {
+			if err := s.store.Set(storeCtx, TokenKey{ChainID: chainID, Address: token}, quote); err != nil {
 				return err
 			}
 		}

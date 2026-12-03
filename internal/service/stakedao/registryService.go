@@ -461,6 +461,22 @@ func missingSwapRanges(from, to uint64, covered []SwapRange) []SwapRange {
 	return out
 }
 func validateSwapEventRange(key SwapKey, logs []types.Log, from, to uint64) ([]types.Log, error) {
+	if key.Event == weETHLPTransfer {
+		for _, l := range logs {
+			if err := ValidateStoredSwap(key, l, from, to); err != nil {
+				return nil, err
+			}
+		}
+		events, err := decodeWeETHLPEvents(logs, from-1, to)
+		if err != nil {
+			return nil, err
+		}
+		result := make([]types.Log, 0, len(events))
+		for _, e := range events {
+			result = append(result, e.log)
+		}
+		return result, nil
+	}
 	parsed, e := abi.JSON(strings.NewReader(weETHFeeABI))
 	if e != nil {
 		return nil, e

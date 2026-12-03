@@ -27,6 +27,7 @@ var weETHFeePool = common.HexToAddress("0xdb74dfdd3bb46be8ce6c33dc9d82777bcfc3de
 var weETHFeeCoins = [2]common.Address{common.HexToAddress("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"), common.HexToAddress("0xCd5fE23C85820F7B72D0926FC9b05b43E359b7ee")}
 
 const weETHFeeABI = `[
+{"type":"function","name":"totalSupply","inputs":[],"outputs":[{"type":"uint256"}]},
 {"type":"function","name":"coins","inputs":[{"type":"uint256"}],"outputs":[{"type":"address"}]},
 {"type":"function","name":"balances","inputs":[{"type":"uint256"}],"outputs":[{"type":"uint256"}]},
 {"type":"function","name":"stored_rates","inputs":[],"outputs":[{"type":"uint256[]"}]},
@@ -48,6 +49,7 @@ func ValidateWeETHFeeSelection(gauges []common.Address, days int) error {
 type weETHFeeReference struct {
 	rates               [2]decimal.Decimal
 	capital, fee, admin decimal.Decimal
+	lpSupply            *big.Int
 }
 
 type swapHistoryError struct{ details dto.FeeLogFailure }
@@ -72,6 +74,8 @@ func classifySwapHistoryFailure(err error, from, to uint64) *swapHistoryError {
 	}
 	message := strings.ToLower(err.Error())
 	switch {
+	case errors.Is(err, errLiquidityBudget):
+		info.Kind = "liquidity_history_rpc_budget_insufficient"
 	case errors.Is(err, context.DeadlineExceeded):
 		info.Kind = "rpc_timeout"
 	case errors.Is(err, context.Canceled):
@@ -112,7 +116,9 @@ func (s *StakeDAOService) weETHFeeReference(ctx context.Context, block *big.Int)
 	reads = append(reads, readContract(weETHFeePool, weETHFeeABI, "stored_rates"),
 		readContract(weETHFeePool, weETHFeeABI, "dynamic_fee", big.NewInt(0), big.NewInt(1)),
 		readContract(weETHFeePool, weETHFeeABI, "admin_fee"),
-		readContract(common.HexToAddress("0x6A8cbed756804B16E05E741eDaBd5cB544AE21bf"), feePoolABI, "get_pool_asset_types", weETHFeePool))
+		readContract(common.HexToAddress("0x6A8cbed756804B16E05E741eDaBd5cB544AE21bf"), feePoolABI, "get_pool_asset_types", weETHFeePool),
+		readContract(weETHFeePool, erc20TotalSupplyABI, "totalSupply"),
+		readContract(weETHFeePool, erc20DecimalsABI, "decimals"))
 	worker := *s
 	worker.batches = nil // Historical reads must not use the end-block batcher.
 	data := worker.snapshotCalls(ctx, block, reads...)
@@ -146,6 +152,15 @@ func (s *StakeDAOService) weETHFeeReference(ctx context.Context, block *big.Int)
 	}
 	r.fee = decimal.NewFromBigInt(f, -10)
 	r.admin = decimal.NewFromBigInt(a, -10)
+	supply, supplyErr := data[10].unsigned()
+	if supplyErr != nil || supply.Sign() <= 0 {
+		return r, errors.New("invalid_fee_lp_supply")
+	}
+	r.lpSupply = supply
+	lpDecimals, lpErr := data[11].unsigned()
+	if lpErr != nil || lpDecimals.Cmp(big.NewInt(18)) != 0 {
+		return r, errors.New("unsupported_fee_lp_decimals")
+	}
 	return r, nil
 }
 
@@ -395,7 +410,7 @@ func (s *StakeDAOService) addWeETHFeeEstimate(ctx context.Context, end *types.He
 		fail(errors.New("invalid_fee_estimate"))
 		return
 	}
-	s.addWeETHHistoricalEstimate(ctx, start, end, days, logs, parsed, reference, d.Historical)
+	s.addWeETHHistoricalEstimateWithLogs(ctx, start, end, days, logs, parsed, reference, d.Historical, logClient)
 	if s.feeLogsRPCURL != "" {
 		if err := verifyFeeLogHeader(ctx, logClient, end); err != nil {
 			d.Historical.Status = "unavailable"

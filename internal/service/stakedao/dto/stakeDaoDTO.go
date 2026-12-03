@@ -150,15 +150,16 @@ type StakeDAOReward struct {
 }
 
 type StakeDAOPoolsResponse struct {
-	RequestedBlockNumber *uint64             `json:"requestedBlockNumber,omitempty"`
-	Network              string              `json:"network"`
-	BlockNumber          uint64              `json:"blockNumber"`
-	BlockTimestamp       uint64              `json:"blockTimestamp,omitempty"`
-	BlockHash            *common.Hash        `json:"blockHash,omitempty" swaggertype:"string"`
-	StrictPrices         bool                `json:"strictPrices,omitempty"`
-	RPCAttempts          int                 `json:"rpcAttempts,omitempty"`
-	Pools                []StakeDAOPool      `json:"pools"`
-	Errors               []StakeDAOPoolError `json:"errors,omitempty"`
+	PriceResolution      *StakeDAOPriceResolution `json:"priceResolution,omitempty"`
+	RequestedBlockNumber *uint64                  `json:"requestedBlockNumber,omitempty"`
+	Network              string                   `json:"network"`
+	BlockNumber          uint64                   `json:"blockNumber"`
+	BlockTimestamp       uint64                   `json:"blockTimestamp,omitempty"`
+	BlockHash            *common.Hash             `json:"blockHash,omitempty" swaggertype:"string"`
+	StrictPrices         bool                     `json:"strictPrices,omitempty"`
+	RPCAttempts          int                      `json:"rpcAttempts,omitempty"`
+	Pools                []StakeDAOPool           `json:"pools"`
+	Errors               []StakeDAOPoolError      `json:"errors,omitempty"`
 	// Internal carrier for the bounded state-only path; never a second public schema.
 	StateRecords []StakeDAOGaugeState `json:"-"`
 }
@@ -222,13 +223,14 @@ type StakeDAOPoolSummary struct {
 }
 
 type StakeDAOPoolsSummaryResponse struct {
-	Network     string                `json:"network"`
-	BlockNumber uint64                `json:"blockNumber"`
-	Pools       []StakeDAOPoolSummary `json:"pools"`
+	PriceResolution *StakeDAOPriceResolution `json:"priceResolution,omitempty"`
+	Network         string                   `json:"network"`
+	BlockNumber     uint64                   `json:"blockNumber"`
+	Pools           []StakeDAOPoolSummary    `json:"pools"`
 }
 
 func (r *StakeDAOPoolsResponse) Summary() StakeDAOPoolsSummaryResponse {
-	result := StakeDAOPoolsSummaryResponse{Network: r.Network, BlockNumber: r.BlockNumber, Pools: make([]StakeDAOPoolSummary, 0, len(r.Pools))}
+	result := StakeDAOPoolsSummaryResponse{Network: r.Network, BlockNumber: r.BlockNumber, PriceResolution: r.PriceResolution, Pools: make([]StakeDAOPoolSummary, 0, len(r.Pools))}
 	for _, pool := range r.Pools {
 		result.Pools = append(result.Pools, StakeDAOPoolSummary{
 			Name: pool.Name, APR: pool.APR, Symbol: pool.Symbol,
@@ -236,4 +238,13 @@ func (r *StakeDAOPoolsResponse) Summary() StakeDAOPoolsSummaryResponse {
 		})
 	}
 	return result
+}
+
+type StakeDAOPriceResolution struct {
+	Status              string  `json:"status"`
+	Reason              string  `json:"reason,omitempty"`
+	Requested           int     `json:"tokensRequested"`
+	Available           int     `json:"tokensAvailable"`
+	BudgetSeconds       float64 `json:"budgetSeconds"`
+	ElapsedMilliseconds int64   `json:"elapsedMilliseconds"`
 }

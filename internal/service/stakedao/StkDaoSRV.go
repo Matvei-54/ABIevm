@@ -298,21 +298,9 @@ func (s *StakeDAOService) getPoolsSelected(ctx context.Context, network string, 
 		}
 	}
 	progress.pricesStarted(priceWorkers)
-	if s.prices != nil {
-		// Successful quotes remain usable if other tokens have no price.
-		// Per-pool diagnostics below do not expose upstream transport URLs or credentials.
-		var priceErr error
-		if provider, ok := s.prices.(prices.SnapshotProvider); ok {
-			priceErr = provider.EnsurePricesAt(ctx, s.chainID, tokens, prices.Snapshot{Caller: s.client, Block: toBlock, Timestamp: s.snapshotTime, Workers: priceWorkers})
-		} else {
-			priceErr = s.prices.EnsurePrices(ctx, s.chainID, tokens)
-		}
-		if priceErr != nil && ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if errors.Is(priceErr, prices.ErrPriceRPCUnavailable) {
-			return nil, fmt.Errorf("%w: token prices: %w", ErrRPCUnavailable, priceErr)
-		}
+	response.PriceResolution, err = s.resolvePoolPrices(ctx, toBlock, tokens, priceWorkers, sample == nil)
+	if err != nil {
+		return nil, err
 	}
 	progress.setStage("valuation")
 	for i := range response.Pools {
@@ -330,7 +318,13 @@ func (s *StakeDAOService) getPoolsSelected(ctx context.Context, network string, 
 		}
 	}
 	progress.setStage("trading_history")
-	s.addTradingHistory(ctx, header, response.Pools)
+	if sample == nil {
+		historyCtx, cancelHistory, _ := loadStageContext(ctx, 45*time.Second, 5*time.Second)
+		s.addTradingHistory(historyCtx, header, response.Pools)
+		cancelHistory()
+	} else {
+		s.addTradingHistory(ctx, header, response.Pools)
+	}
 	if sample != nil && sample.weETHFeeDays != 0 {
 		progress.setStage("weeth_fee_estimate")
 		for i := range response.Pools {

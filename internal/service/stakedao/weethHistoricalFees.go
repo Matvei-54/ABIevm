@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"math/big"
+	"sort"
 
 	dto "ABIevm/internal/service/stakedao/dto"
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -19,19 +20,24 @@ type weETHHistoricalPoint struct {
 	ref    weETHFeeReference
 }
 
+func weETHPointDTO(p weETHHistoricalPoint) dto.WeETHFeeSample {
+	return dto.WeETHFeeSample{BlockNumber: p.header.Number.Uint64(), BlockHash: p.header.Hash(), Timestamp: p.header.Time, CapitalETH: p.ref.capital.String(), WeETHRate: p.ref.rates[1].String(), DynamicFeeFraction: p.ref.fee.String(), AdminFeeFraction: p.ref.admin.String(), LPSupply: decimal.NewFromBigInt(p.ref.lpSupply, -18).String()}
+}
+
 func newWeETHHistoricalEstimate() *dto.WeETHHistoricalFeeEstimate {
 	return &dto.WeETHHistoricalFeeEstimate{
-		Status: "unavailable", Model: "historical_sampled_swap_fee_return", Scope: "sampled_swap_fees_only",
+		Status: "unavailable", Model: "historical_lp_supply_replayed_swap_fee_return", Scope: "sampled_swap_fees_only",
 		Samples: []dto.WeETHFeeSample{},
 		Assumptions: []string{
-			"at_most_17_block_spaced_historical_samples",
-			"linear_fee_quote_rates_and_capital_between_sample_blocks",
+			"at_most_17_base_samples_and_4_liquidity_anchor_samples",
+			"linear_fee_quote_rates_and_capital_per_lp_between_samples",
+			"lp_supply_replayed_in_block_log_order_and_reconciled_to_state",
 			"dynamic_fee_quote_is_not_the_actual_per_swap_fee",
 			"net_bought_amount_grossed_up_by_sampled_fee_quote",
 			"lp_share_after_sampled_admin_fee",
 			"sum_estimated_swap_fee_over_interpolated_pool_capital",
 			"underlying_weeth_rate_growth_not_added_to_fee_return",
-			"liquidity_operation_fees_and_exact_liquidity_jumps_not_replayed",
+			"liquidity_operation_fee_income_excluded",
 			"estimated_apy_assumes_reinvestment_and_repetition_of_observed_window",
 			"estimate_not_confirmed_trading_apy_not_included_in_vault_apr",
 		},
@@ -83,7 +89,16 @@ func (s *StakeDAOService) weETHFeeReferenceAt(ctx context.Context, header *types
 }
 
 func (s *StakeDAOService) addWeETHHistoricalEstimate(ctx context.Context, start, end *types.Header, days int, logs []types.Log, parsed abi.ABI, endRef weETHFeeReference, result *dto.WeETHHistoricalFeeEstimate) {
-	fail := func(reason string) { result.Reasons = []string{reason} }
+	s.addWeETHHistoricalEstimateWithLogs(ctx, start, end, days, logs, parsed, endRef, result, s.client)
+}
+
+func (s *StakeDAOService) addWeETHHistoricalEstimateWithLogs(ctx context.Context, start, end *types.Header, days int, logs []types.Log, parsed abi.ABI, endRef weETHFeeReference, result *dto.WeETHHistoricalFeeEstimate, logClient stakeDAORPC) {
+	fail := func(reason string) {
+		result.Reasons = []string{reason}
+		if result.Liquidity != nil {
+			result.Liquidity.Reasons = []string{reason}
+		}
+	}
 	if start == nil || end == nil || start.Number == nil || end.Number == nil || !start.Number.IsUint64() || !end.Number.IsUint64() || start.Number.Cmp(end.Number) >= 0 || start.Time >= end.Time || (days != 1 && days != 7 && days != 30) {
 		fail("invalid_historical_fee_window")
 		return
@@ -143,19 +158,31 @@ func (s *StakeDAOService) addWeETHHistoricalEstimate(ctx context.Context, start,
 			result.MaxSampleGapSeconds = max(result.MaxSampleGapSeconds, gap)
 		}
 		points = append(points, weETHHistoricalPoint{h, ref})
-		result.Samples = append(result.Samples, dto.WeETHFeeSample{
-			BlockNumber: n, BlockHash: h.Hash(), Timestamp: h.Time,
-			CapitalETH: ref.capital.String(), WeETHRate: ref.rates[1].String(),
-			DynamicFeeFraction: ref.fee.String(), AdminFeeFraction: ref.admin.String(),
-		})
+		result.Samples = append(result.Samples, weETHPointDTO(weETHHistoricalPoint{h, ref}))
 		result.SampleCount = len(points)
 	}
+	result.Liquidity = &dto.WeETHLiquidityHistory{Status: "unavailable", Events: []dto.WeETHLiquidityEvent{}, BlockStates: []dto.WeETHLiquidityBlock{}}
+	points, liquidity, err := s.addWeETHLiquidityPoints(ctx, logClient, points, result.Liquidity)
+	if err != nil {
+		result.Liquidity.Reasons = []string{err.Error()}
+		fail(err.Error())
+		return
+	}
+	result.Samples = nil
+	result.MaxSampleGapSeconds = 0
+	for i, p := range points {
+		result.Samples = append(result.Samples, weETHPointDTO(p))
+		if i > 0 {
+			result.MaxSampleGapSeconds = max(result.MaxSampleGapSeconds, p.header.Time-points[i-1].header.Time)
+		}
+	}
+	result.SampleCount = len(points)
 	swaps, err := decodeCurveSwaps(logs, weETHFeePool, parsed.Events["TokenExchange"])
 	if err != nil {
 		fail("invalid_historical_swap_data")
 		return
 	}
-	fees, feeReturn, err := historicalWeETHFeeReturn(points, swaps)
+	fees, feeReturn, err := historicalWeETHFeeReturnWithLiquidity(points, swaps, liquidity)
 	if err != nil {
 		fail(err.Error())
 		return
@@ -185,21 +212,58 @@ func (s *StakeDAOService) addWeETHHistoricalEstimate(ctx context.Context, start,
 	value := fees.String()
 	result.EstimatedLPFeesETH, result.EstimatedAPR, result.EstimatedAPY, result.ObservedReturnPercent = &value, &annualAPR, &annualAPY, &observed
 	result.Status = "estimate_available"
+	result.Liquidity.Status = "verified"
 }
 
 func historicalWeETHFeeReturn(points []weETHHistoricalPoint, swaps []decodedCurveSwap) (decimal.Decimal, decimal.Decimal, error) {
+	return historicalWeETHFeeReturnWithLiquidity(points, swaps, nil)
+}
+
+func historicalWeETHFeeReturnWithLiquidity(points []weETHHistoricalPoint, swaps []decodedCurveSwap, events []weETHLPEvent) (decimal.Decimal, decimal.Decimal, error) {
 	zero := decimal.Zero
 	if len(points) < 2 {
 		return zero, zero, errors.New("insufficient_historical_fee_samples")
 	}
 	for i, p := range points {
-		if p.header == nil || p.header.Number == nil || !p.header.Number.IsUint64() || !p.ref.capital.IsPositive() || !p.ref.fee.IsPositive() || !p.ref.fee.LessThan(decimal.NewFromInt(1)) || p.ref.admin.IsNegative() || !p.ref.admin.LessThan(decimal.NewFromInt(1)) || !p.ref.rates[0].IsPositive() || !p.ref.rates[1].IsPositive() {
+		if p.header == nil || p.header.Number == nil || !p.header.Number.IsUint64() || p.ref.lpSupply == nil || p.ref.lpSupply.Sign() <= 0 || !p.ref.capital.IsPositive() || !p.ref.fee.IsPositive() || !p.ref.fee.LessThan(decimal.NewFromInt(1)) || p.ref.admin.IsNegative() || !p.ref.admin.LessThan(decimal.NewFromInt(1)) || !p.ref.rates[0].IsPositive() || !p.ref.rates[1].IsPositive() {
 			return zero, zero, errors.New("invalid_historical_fee_sample")
 		}
 		if i > 0 && (p.header.Number.Cmp(points[i-1].header.Number) <= 0 || p.header.Time <= points[i-1].header.Time) {
 			return zero, zero, errors.New("non_monotonic_historical_fee_samples")
 		}
 	}
+	expected := new(big.Int).Set(points[0].ref.lpSupply)
+	eventIndex := 0
+	for _, p := range points {
+		for eventIndex < len(events) && events[eventIndex].log.BlockNumber <= p.header.Number.Uint64() {
+			e := events[eventIndex]
+			if e.delta == nil || e.log.BlockNumber <= points[0].header.Number.Uint64() || e.log.BlockNumber > points[len(points)-1].header.Number.Uint64() {
+				return zero, zero, errors.New("invalid_lp_supply_event")
+			}
+			expected.Add(expected, e.delta)
+			eventIndex++
+		}
+		if expected.Cmp(p.ref.lpSupply) != 0 {
+			return zero, zero, errors.New("lp_supply_reconciliation_failed")
+		}
+	}
+	swaps = append([]decodedCurveSwap(nil), swaps...)
+	sort.Slice(swaps, func(i, j int) bool { return poolLogBefore(swaps[i].Log, swaps[j].Log) })
+	merged := make([]types.Log, 0, len(swaps)+len(events))
+	for _, e := range events {
+		merged = append(merged, e.log)
+	}
+	for _, sw := range swaps {
+		merged = append(merged, sw.Log)
+	}
+	sort.Slice(merged, func(i, j int) bool { return poolLogBefore(merged[i], merged[j]) })
+	for i := 1; i < len(merged); i++ {
+		if merged[i].BlockNumber == merged[i-1].BlockNumber && (merged[i].Index == merged[i-1].Index || merged[i].TxIndex < merged[i-1].TxIndex) {
+			return zero, zero, errors.New("conflicting_pool_event_order")
+		}
+	}
+	activeSupply := new(big.Int).Set(points[0].ref.lpSupply)
+	eventIndex = 0
 	totalFees, totalReturn := zero, zero
 	for _, swap := range swaps {
 		b := swap.Log.BlockNumber
@@ -211,10 +275,19 @@ func historicalWeETHFeeReturn(points []weETHHistoricalPoint, swaps []decodedCurv
 			i++
 		}
 		left, right := points[i-1], points[i]
+		for eventIndex < len(events) && poolLogBefore(events[eventIndex].log, swap.Log) {
+			activeSupply.Add(activeSupply, events[eventIndex].delta)
+			eventIndex++
+		}
+		if activeSupply.Sign() <= 0 {
+			return zero, zero, errors.New("invalid_swap_lp_supply")
+		}
 		fraction := decimal.NewFromBigInt(new(big.Int).SetUint64(b-left.header.Number.Uint64()), 0).DivRound(decimal.NewFromBigInt(new(big.Int).Sub(right.header.Number, left.header.Number), 0), 36)
 		lerp := func(a, z decimal.Decimal) decimal.Decimal { return a.Add(z.Sub(a).Mul(fraction)) }
 		feeQuote := lerp(left.ref.fee, right.ref.fee)
-		capital := lerp(left.ref.capital, right.ref.capital)
+		leftUnit := left.ref.capital.DivRound(decimal.NewFromBigInt(left.ref.lpSupply, -18), 36)
+		rightUnit := right.ref.capital.DivRound(decimal.NewFromBigInt(right.ref.lpSupply, -18), 36)
+		capital := lerp(leftUnit, rightUnit).Mul(decimal.NewFromBigInt(activeSupply, -18))
 		rate := lerp(left.ref.rates[swap.Bought], right.ref.rates[swap.Bought])
 		admin := lerp(left.ref.admin, right.ref.admin)
 		fee := decimal.NewFromBigInt(swap.Net, -18).Mul(feeQuote).DivRound(decimal.NewFromInt(1).Sub(feeQuote), 36).Mul(decimal.NewFromInt(1).Sub(admin)).Mul(rate)

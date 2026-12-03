@@ -23,6 +23,28 @@ func (f sourceFunc) Fetch(ctx context.Context, chain int64, tokens []common.Addr
 	return f(ctx, chain, tokens)
 }
 
+func TestPriceDeadlinePreservesCompletedQuotesWithOriginalValidity(t *testing.T) {
+	good, missing := common.HexToAddress("0x11"), common.HexToAddress("0x22")
+	now := time.Now()
+	deadline := now.Add(time.Hour)
+	s := NewTokenPriceService(NewMemoryStore(), sourceFunc(func(ctx context.Context, _ int64, _ []common.Address) (map[common.Address]Quote, error) {
+		<-ctx.Done()
+		return map[common.Address]Quote{good: {USD: decimal.NewFromInt(2), UpdatedAt: now, ValidUntil: deadline}}, ctx.Err()
+	}))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if err := s.EnsurePrices(ctx, 1, []common.Address{good, missing}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("deadline classification lost", err)
+	}
+	q, err := s.GetTokenQuote(context.Background(), good, 1)
+	if err != nil || q.USD.String() != "2" || !q.UpdatedAt.Equal(now) || !q.ValidUntil.Equal(deadline) {
+		t.Fatal("valid completed quote lost or freshness extended", err)
+	}
+	if _, err := s.GetTokenPrice(context.Background(), missing, 1); !errors.Is(err, ErrPriceUnavailable) {
+		t.Fatal("unfetched price fabricated")
+	}
+}
+
 func TestCacheSeparatesChainsAndRejectsExpiredPrices(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryStore()

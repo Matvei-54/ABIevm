@@ -36,14 +36,16 @@ type feeSnapshotKey struct {
 // Shared bounded cache of immutable, hash-keyed reads only. No API, database or
 // current-price cache participates. Boundary headers are always resolved anew.
 type TradingHistoryService struct {
-	mu                 sync.Mutex
-	snapshots          map[feeSnapshotKey]feeSnapshot
-	order              []feeSnapshotKey
-	routes             map[common.Address]feePoolRoute
-	weETHReferences    map[common.Hash]weETHFeeReference
-	weETHOrder         []common.Hash
-	weETHEstimates     map[weETHObservationKey][]byte
-	weETHEstimateOrder []weETHObservationKey
+	mu                  sync.Mutex
+	snapshots           map[feeSnapshotKey]feeSnapshot
+	order               []feeSnapshotKey
+	routes              map[common.Address]feePoolRoute
+	weETHReferences     map[common.Hash]weETHFeeReference
+	weETHOrder          []common.Hash
+	weETHEstimates      map[weETHObservationKey][]byte
+	weETHEstimateOrder  []weETHObservationKey
+	weETHLiquidity      map[weETHLiquidityKey][]byte
+	weETHLiquidityOrder []weETHLiquidityKey
 }
 
 func newTradingHistoryService() *TradingHistoryService {
@@ -87,6 +89,10 @@ func (s *StakeDAOService) addTradingHistory(ctx context.Context, end *types.Head
 			continue
 		}
 		p.APY = nil
+		if ctx.Err() != nil {
+			p.Yield.Trading = tradingUnavailable("trading_history_budget_exceeded")
+			continue
+		}
 		p.Yield.Trading = tradingUnavailable("unsupported_pool_model")
 		if s.trading == nil || s.chainID != 1 {
 			continue
@@ -157,9 +163,6 @@ func (s *StakeDAOService) addTradingHistory(ctx context.Context, end *types.Head
 			p.Yield.Trading.Status = "available"
 		} else if available > 0 {
 			p.Yield.Trading.Status = "partial"
-		}
-		if ctx.Err() != nil {
-			return
 		}
 	}
 }

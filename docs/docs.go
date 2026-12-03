@@ -113,7 +113,7 @@ const docTemplate = `{
         },
         "/reservesStakedao/{network}": {
             "get": {
-                "description": "По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. BOLD/USDC boldHistorical читает сохранённый исторический APR. weETH/WETH trading.estimate читает последнюю историческую оценку из памяти, сформированную явным weethFeeDays; повторного сканирования нет, период и блок показаны, текущая apy остаётся null. В apr пула включены crv и vaultExtra; исторические оценки, gauge-проекция и торговая APY показаны отдельно.",
+                "description": "По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. BOLD/USDC boldHistorical читает сохранённый исторический APR. weETH/WETH trading.estimate читает последнюю историческую оценку из памяти, сформированную явным weethFeeDays; повторного сканирования нет, период и блок показаны, текущая apy остаётся null. В apr пула включены crv и vaultExtra; исторические оценки, gauge-проекция и торговая APY показаны отдельно. Поиск цен ограничен отдельным бюджетом: priceResolution показывает покрытие и причину частичного ответа; недоступные цены/APR остаются null. Ограничение этапа цен не отменяет проверку snapshot.",
                 "consumes": [
                     "application/json"
                 ],
@@ -339,7 +339,7 @@ const docTemplate = `{
         },
         "/reservesStakedao/{network}/diagnostics": {
             "get": {
-                "description": "Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций. Исторический BOLD-компонент читается из готовых результатов отдельно от текущего APR. weethFeeDays включает swaps weETH/WETH из Postgres/RPC: прежнюю snapshot-оценку APR и historical с оценочными APR/APY по историческим комиссиям, курсам и капиталу (до 17 срезов). yieldBreakdown.trading.estimate содержит новую оценку; подтверждённая apy остаётся null. Курс weETH сам по себе не считается торговой прибылью. 5 RPC/с, 300 попыток.",
+                "description": "Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций. Исторический BOLD-компонент читается из готовых результатов отдельно от текущего APR. weethFeeDays включает swaps и LP mint/burn weETH/WETH из Postgres/RPC: snapshot APR и historical с оценочными APR/APY, точным порядком изменения LP supply и сверкой по состояниям (до 17 базовых и 4 дополнительных срезов). historical.liquidity содержит блоки, транзакции и позиции mint/burn, а также состояния до/после двух крупнейших операций. yieldBreakdown.trading.estimate содержит оценку; подтверждённая apy остаётся null. 5 RPC/с, 300 попыток.",
                 "produces": [
                     "application/json"
                 ],
@@ -1292,6 +1292,9 @@ const docTemplate = `{
                         "$ref": "#/definitions/dto.StakeDAOPool"
                     }
                 },
+                "priceResolution": {
+                    "$ref": "#/definitions/dto.StakeDAOPriceResolution"
+                },
                 "requestedBlockNumber": {
                     "type": "integer"
                 },
@@ -1317,6 +1320,32 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/dto.StakeDAOPoolSummary"
                     }
+                },
+                "priceResolution": {
+                    "$ref": "#/definitions/dto.StakeDAOPriceResolution"
+                }
+            }
+        },
+        "dto.StakeDAOPriceResolution": {
+            "type": "object",
+            "properties": {
+                "budgetSeconds": {
+                    "type": "number"
+                },
+                "elapsedMilliseconds": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tokensAvailable": {
+                    "type": "integer"
+                },
+                "tokensRequested": {
+                    "type": "integer"
                 }
             }
         },
@@ -1605,6 +1634,9 @@ const docTemplate = `{
                 "dynamicFeeFraction": {
                     "type": "string"
                 },
+                "lpSupply": {
+                    "type": "string"
+                },
                 "timestamp": {
                     "type": "integer"
                 },
@@ -1639,6 +1671,9 @@ const docTemplate = `{
                 },
                 "estimatedLpFeesEth": {
                     "type": "string"
+                },
+                "liquidity": {
+                    "$ref": "#/definitions/dto.WeETHLiquidityHistory"
                 },
                 "maxSampleGapSeconds": {
                     "type": "integer"
@@ -1681,6 +1716,96 @@ const docTemplate = `{
                 },
                 "windowDays": {
                     "type": "integer"
+                }
+            }
+        },
+        "dto.WeETHLiquidityBlock": {
+            "type": "object",
+            "properties": {
+                "blockCapitalDeltaEth": {
+                    "type": "string"
+                },
+                "blockNumber": {
+                    "type": "integer"
+                },
+                "capitalAfterBlockEth": {
+                    "type": "string"
+                },
+                "capitalBeforeBlockEth": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.WeETHLiquidityEvent": {
+            "type": "object",
+            "properties": {
+                "blockHash": {
+                    "type": "string"
+                },
+                "blockNumber": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "logIndex": {
+                    "type": "integer"
+                },
+                "lpAmount": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "supplyAfter": {
+                    "type": "string"
+                },
+                "supplyBefore": {
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "integer"
+                },
+                "transactionHash": {
+                    "type": "string"
+                },
+                "transactionIndex": {
+                    "type": "integer"
+                }
+            }
+        },
+        "dto.WeETHLiquidityHistory": {
+            "type": "object",
+            "properties": {
+                "blockStates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.WeETHLiquidityBlock"
+                    }
+                },
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.WeETHLiquidityEvent"
+                    }
+                },
+                "rangesRead": {
+                    "type": "integer"
+                },
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "storage": {
+                    "$ref": "#/definitions/dto.SwapStorageStats"
                 }
             }
         },

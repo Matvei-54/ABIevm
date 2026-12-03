@@ -150,6 +150,9 @@ func ValidateStoredSwap(key SwapKey, entry types.Log, from, to uint64) error {
 	if err := key.Validate(); err != nil {
 		return err
 	}
+	if key.Event == weETHLPTransfer {
+		return validateStoredLPTransfer(key, entry, from, to)
+	}
 	if from == 0 || from > to || to > math.MaxInt64 || entry.BlockNumber < from || entry.BlockNumber > to || entry.Address != key.Pool || entry.Removed || len(entry.Topics) != 2 || entry.Topics[0] != key.Event || len(entry.Data) != 128 || entry.BlockHash == (common.Hash{}) || entry.TxHash == (common.Hash{}) || uint64(entry.Index) > math.MaxInt64 || uint64(entry.TxIndex) > math.MaxInt64 || new(big.Int).SetBytes(entry.Topics[1][:12]).Sign() != 0 {
 		return errors.New("invalid stored swap coordinates")
 	}

@@ -509,6 +509,8 @@ definitions:
         items:
           $ref: '#/definitions/dto.StakeDAOPool'
         type: array
+      priceResolution:
+        $ref: '#/definitions/dto.StakeDAOPriceResolution'
       requestedBlockNumber:
         type: integer
       rpcAttempts:
@@ -526,6 +528,23 @@ definitions:
         items:
           $ref: '#/definitions/dto.StakeDAOPoolSummary'
         type: array
+      priceResolution:
+        $ref: '#/definitions/dto.StakeDAOPriceResolution'
+    type: object
+  dto.StakeDAOPriceResolution:
+    properties:
+      budgetSeconds:
+        type: number
+      elapsedMilliseconds:
+        type: integer
+      reason:
+        type: string
+      status:
+        type: string
+      tokensAvailable:
+        type: integer
+      tokensRequested:
+        type: integer
     type: object
   dto.StakeDAOReward:
     properties:
@@ -716,6 +735,8 @@ definitions:
         type: string
       dynamicFeeFraction:
         type: string
+      lpSupply:
+        type: string
       timestamp:
         type: integer
       weethRate:
@@ -739,6 +760,8 @@ definitions:
         type: number
       estimatedLpFeesEth:
         type: string
+      liquidity:
+        $ref: '#/definitions/dto.WeETHLiquidityHistory'
       maxSampleGapSeconds:
         type: integer
       model:
@@ -767,6 +790,65 @@ definitions:
         type: string
       windowDays:
         type: integer
+    type: object
+  dto.WeETHLiquidityBlock:
+    properties:
+      blockCapitalDeltaEth:
+        type: string
+      blockNumber:
+        type: integer
+      capitalAfterBlockEth:
+        type: string
+      capitalBeforeBlockEth:
+        type: string
+    type: object
+  dto.WeETHLiquidityEvent:
+    properties:
+      blockHash:
+        type: string
+      blockNumber:
+        type: integer
+      kind:
+        type: string
+      logIndex:
+        type: integer
+      lpAmount:
+        type: string
+      provider:
+        type: string
+      supplyAfter:
+        type: string
+      supplyBefore:
+        type: string
+      timestamp:
+        type: integer
+      transactionHash:
+        type: string
+      transactionIndex:
+        type: integer
+    type: object
+  dto.WeETHLiquidityHistory:
+    properties:
+      blockStates:
+        items:
+          $ref: '#/definitions/dto.WeETHLiquidityBlock'
+        type: array
+      events:
+        items:
+          $ref: '#/definitions/dto.WeETHLiquidityEvent'
+        type: array
+      rangesRead:
+        type: integer
+      reasons:
+        items:
+          type: string
+        type: array
+      source:
+        type: string
+      status:
+        type: string
+      storage:
+        $ref: '#/definitions/dto.SwapStorageStats'
     type: object
   stakedao.BOLDAllocationEvidence:
     properties:
@@ -1170,7 +1252,9 @@ paths:
         читает последнюю историческую оценку из памяти, сформированную явным weethFeeDays;
         повторного сканирования нет, период и блок показаны, текущая apy остаётся
         null. В apr пула включены crv и vaultExtra; исторические оценки, gauge-проекция
-        и торговая APY показаны отдельно.'
+        и торговая APY показаны отдельно. Поиск цен ограничен отдельным бюджетом:
+        priceResolution показывает покрытие и причину частичного ответа; недоступные
+        цены/APR остаются null. Ограничение этапа цен не отменяет проверку snapshot.'
       parameters:
       - description: 'Поддерживаемая сеть: ethereum'
         in: path
@@ -1342,11 +1426,12 @@ paths:
     get:
       description: 'Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории
         регистраций. Исторический BOLD-компонент читается из готовых результатов отдельно
-        от текущего APR. weethFeeDays включает swaps weETH/WETH из Postgres/RPC: прежнюю
-        snapshot-оценку APR и historical с оценочными APR/APY по историческим комиссиям,
-        курсам и капиталу (до 17 срезов). yieldBreakdown.trading.estimate содержит
-        новую оценку; подтверждённая apy остаётся null. Курс weETH сам по себе не
-        считается торговой прибылью. 5 RPC/с, 300 попыток.'
+        от текущего APR. weethFeeDays включает swaps и LP mint/burn weETH/WETH из
+        Postgres/RPC: snapshot APR и historical с оценочными APR/APY, точным порядком
+        изменения LP supply и сверкой по состояниям (до 17 базовых и 4 дополнительных
+        срезов). historical.liquidity содержит блоки, транзакции и позиции mint/burn,
+        а также состояния до/после двух крупнейших операций. yieldBreakdown.trading.estimate
+        содержит оценку; подтверждённая apy остаётся null. 5 RPC/с, 300 попыток.'
       parameters:
       - description: 'Поддерживаемая сеть: ethereum'
         in: path
