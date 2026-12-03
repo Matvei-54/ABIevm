@@ -102,7 +102,7 @@
         },
         "/reservesStakedao/{network}": {
             "get": {
-                "description": "По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. Для BOLD/USDC yieldBreakdown.boldHistorical читает проверенный исторический APR из сохранённых результатов без запуска RPC-расчёта BOLD. Компонент содержит период, root и блок подтверждения не позднее блока запроса. В apr пула включены crv и vaultExtra; исторический BOLD, gauge-проекция и торговая APY показаны отдельно.",
+                "description": "По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. BOLD/USDC boldHistorical читает сохранённый исторический APR. weETH/WETH trading.estimate читает последнюю историческую оценку из памяти, сформированную явным weethFeeDays; повторного сканирования нет, период и блок показаны, текущая apy остаётся null. В apr пула включены crv и vaultExtra; исторические оценки, gauge-проекция и торговая APY показаны отдельно.",
                 "consumes": [
                     "application/json"
                 ],
@@ -328,7 +328,7 @@
         },
         "/reservesStakedao/{network}/diagnostics": {
             "get": {
-                "description": "Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций и Postgres. Состав APR, цены, торговая APY поддержанных моделей, маршрут наград BOLD. Исторический BOLD-компонент читается из готовых результатов (Postgres/память), отдельно от текущего APR. weethFeeDays отдельно включает скан swaps и оценку fee APR только для weETH/WETH. Не более 5 RPC/с и 300 попыток.",
+                "description": "Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций. Исторический BOLD-компонент читается из готовых результатов отдельно от текущего APR. weethFeeDays включает swaps weETH/WETH из Postgres/RPC: прежнюю snapshot-оценку APR и historical с оценочными APR/APY по историческим комиссиям, курсам и капиталу (до 17 срезов). yieldBreakdown.trading.estimate содержит новую оценку; подтверждённая apy остаётся null. Курс weETH сам по себе не считается торговой прибылью. 5 RPC/с, 300 попыток.",
                 "produces": [
                     "application/json"
                 ],
@@ -381,7 +381,7 @@
                             30
                         ],
                         "type": "integer",
-                        "description": "Оценка fee APR по swaps за 1/7/30 дней; только один weETH/WETH gauge. Не APY; использует параметры конечного блока",
+                        "description": "1/7/30 дней, только weETH gauge. historical/estimate: оценочные APR/APY по историческим срезам; верхняя apy не заполняется",
                         "name": "weethFeeDays",
                         "in": "query"
                     }
@@ -1406,6 +1406,9 @@
                 "apy": {
                     "type": "number"
                 },
+                "estimate": {
+                    "$ref": "#/definitions/dto.WeETHHistoricalFeeEstimate"
+                },
                 "pool": {
                     "type": "string"
                 },
@@ -1520,6 +1523,9 @@
                 "estimatedLpFeesEth": {
                     "type": "string"
                 },
+                "historical": {
+                    "$ref": "#/definitions/dto.WeETHHistoricalFeeEstimate"
+                },
                 "logFailure": {
                     "$ref": "#/definitions/dto.FeeLogFailure"
                 },
@@ -1564,6 +1570,103 @@
                 },
                 "swaps": {
                     "type": "integer"
+                },
+                "windowDays": {
+                    "type": "integer"
+                }
+            }
+        },
+        "dto.WeETHFeeSample": {
+            "type": "object",
+            "properties": {
+                "adminFeeFraction": {
+                    "type": "string"
+                },
+                "blockHash": {
+                    "type": "string"
+                },
+                "blockNumber": {
+                    "type": "integer"
+                },
+                "capitalEth": {
+                    "type": "string"
+                },
+                "dynamicFeeFraction": {
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "integer"
+                },
+                "weethRate": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.WeETHHistoricalFeeEstimate": {
+            "type": "object",
+            "properties": {
+                "assumptions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "endBlock": {
+                    "type": "integer"
+                },
+                "endBlockHash": {
+                    "type": "string"
+                },
+                "endTimestamp": {
+                    "type": "integer"
+                },
+                "estimatedApr": {
+                    "type": "number"
+                },
+                "estimatedApy": {
+                    "type": "number"
+                },
+                "estimatedLpFeesEth": {
+                    "type": "string"
+                },
+                "maxSampleGapSeconds": {
+                    "type": "integer"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "observedReturnPercent": {
+                    "type": "number"
+                },
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "sampleCount": {
+                    "type": "integer"
+                },
+                "samples": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.WeETHFeeSample"
+                    }
+                },
+                "scope": {
+                    "type": "string"
+                },
+                "startBlock": {
+                    "type": "integer"
+                },
+                "startBlockHash": {
+                    "type": "string"
+                },
+                "startTimestamp": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
                 },
                 "windowDays": {
                     "type": "integer"

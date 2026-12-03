@@ -36,10 +36,14 @@ type feeSnapshotKey struct {
 // Shared bounded cache of immutable, hash-keyed reads only. No API, database or
 // current-price cache participates. Boundary headers are always resolved anew.
 type TradingHistoryService struct {
-	mu        sync.Mutex
-	snapshots map[feeSnapshotKey]feeSnapshot
-	order     []feeSnapshotKey
-	routes    map[common.Address]feePoolRoute
+	mu                 sync.Mutex
+	snapshots          map[feeSnapshotKey]feeSnapshot
+	order              []feeSnapshotKey
+	routes             map[common.Address]feePoolRoute
+	weETHReferences    map[common.Hash]weETHFeeReference
+	weETHOrder         []common.Hash
+	weETHEstimates     map[weETHObservationKey][]byte
+	weETHEstimateOrder []weETHObservationKey
 }
 
 func newTradingHistoryService() *TradingHistoryService {
@@ -85,6 +89,10 @@ func (s *StakeDAOService) addTradingHistory(ctx context.Context, end *types.Head
 		p.APY = nil
 		p.Yield.Trading = tradingUnavailable("unsupported_pool_model")
 		if s.trading == nil || s.chainID != 1 {
+			continue
+		}
+		if p.AssetAddress == weETHFeePool && p.GaugeAddress == weETHFeeGauge && p.ProtocolID == "0xc715e373" {
+			s.addCachedWeETHTradingEstimate(ctx, end, p)
 			continue
 		}
 		route, known := s.trading.routes[p.AssetAddress]

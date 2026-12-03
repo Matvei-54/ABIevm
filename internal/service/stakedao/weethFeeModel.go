@@ -113,7 +113,9 @@ func (s *StakeDAOService) weETHFeeReference(ctx context.Context, block *big.Int)
 		readContract(weETHFeePool, weETHFeeABI, "dynamic_fee", big.NewInt(0), big.NewInt(1)),
 		readContract(weETHFeePool, weETHFeeABI, "admin_fee"),
 		readContract(common.HexToAddress("0x6A8cbed756804B16E05E741eDaBd5cB544AE21bf"), feePoolABI, "get_pool_asset_types", weETHFeePool))
-	data := s.snapshotCalls(ctx, block, reads...)
+	worker := *s
+	worker.batches = nil // Historical reads must not use the end-block batcher.
+	data := worker.snapshotCalls(ctx, block, reads...)
 	for _, d := range data {
 		if d.err != nil {
 			return r, errors.New("fee_reference_unavailable")
@@ -294,12 +296,30 @@ func (s *StakeDAOService) addWeETHFeeEstimate(ctx context.Context, end *types.He
 		LogSource:   "primary_rpc",
 		Assumptions: []string{"snapshot_dynamic_fee_for_all_swaps", "snapshot_rates_and_pool_capital_in_eth", "historical_parameters_not_replayed", "liquidity_operation_fees_excluded", "not_trading_apy_not_included_in_vault_apr"}}
 	pool.Diagnostics.WeETHFees = d
-	fail := func(e error) { d.Reasons = []string{e.Error()} }
+	d.Historical = newWeETHHistoricalEstimate()
+	d.Historical.WindowDays, d.Historical.EndBlock = days, end.Number.Uint64()
+	d.Historical.EndTimestamp, d.Historical.EndBlockHash = end.Time, end.Hash()
+	if pool.Yield != nil {
+		// An explicit recomputation must not retain the success status of an
+		// older observation installed by addTradingHistory earlier in this request.
+		pool.Yield.Trading = dto.StakeDAOTradingYield{
+			Status: "unavailable", Source: "curve_historical_swap_fee_estimate", Scope: "sampled_swap_fees_only",
+			Estimate: d.Historical, WindowDays: &d.WindowDays, Pool: &d.Pool,
+			Reasons: []string{"historical_fee_estimate_unavailable"},
+		}
+	}
+	fail := func(e error) {
+		d.Reasons = []string{e.Error()}
+		d.Historical.Reasons = []string{e.Error()}
+		if pool.Yield != nil {
+			pool.Yield.Trading.Reasons = d.Historical.Reasons
+		}
+	}
 	if s.chainID != 1 || pool.GaugeAddress != weETHFeeGauge || pool.AssetAddress != weETHFeePool || pool.ProtocolID != "0xc715e373" {
 		fail(errors.New("unsupported_fee_pool"))
 		return
 	}
-	reference, err := s.weETHFeeReference(ctx, end.Number)
+	reference, err := s.weETHFeeReferenceAt(ctx, end)
 	if err != nil {
 		fail(err)
 		return
@@ -365,12 +385,6 @@ func (s *StakeDAOService) addWeETHFeeEstimate(ctx context.Context, end *types.He
 		fail(err)
 		return
 	}
-	if s.feeLogsRPCURL != "" {
-		if err := verifyFeeLogHeader(ctx, logClient, end); err != nil {
-			fail(err)
-			return
-		}
-	}
 	verified, err := s.client.HeaderByNumber(ctx, start.Number)
 	if err != nil || verified == nil || verified.Hash() != h {
 		fail(errors.New("history_snapshot_changed_or_unavailable"))
@@ -381,7 +395,27 @@ func (s *StakeDAOService) addWeETHFeeEstimate(ctx context.Context, end *types.He
 		fail(errors.New("invalid_fee_estimate"))
 		return
 	}
+	s.addWeETHHistoricalEstimate(ctx, start, end, days, logs, parsed, reference, d.Historical)
+	if s.feeLogsRPCURL != "" {
+		if err := verifyFeeLogHeader(ctx, logClient, end); err != nil {
+			d.Historical.Status = "unavailable"
+			d.Historical.EstimatedAPR, d.Historical.EstimatedAPY, d.Historical.ObservedReturnPercent, d.Historical.EstimatedLPFeesETH = nil, nil, nil, nil
+			fail(err)
+			return
+		}
+	}
 	total := fees.String()
 	d.EstimatedLPFeesETH = &total
 	d.Swaps, d.EstimatedAPR, d.Status = &count, &value, "estimate_available"
+	s.saveWeETHTradingEstimate(d.Historical)
+	if pool.Yield != nil && d.Historical.Status == "estimate_available" {
+		pool.Yield.Trading.Status = "estimate_available"
+		pool.Yield.Trading.Source = "curve_historical_swap_fee_estimate"
+		pool.Yield.Trading.Scope = "sampled_swap_fees_only"
+		pool.Yield.Trading.WindowDays = &d.WindowDays
+		pool.Yield.Trading.Pool = &d.Pool
+		pool.Yield.Trading.Reasons = nil
+	} else if pool.Yield != nil {
+		pool.Yield.Trading.Reasons = d.Historical.Reasons
+	}
 }

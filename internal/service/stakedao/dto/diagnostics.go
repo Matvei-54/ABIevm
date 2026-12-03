@@ -18,29 +18,64 @@ type StakeDAOPoolDiagnostics struct {
 
 // Snapshot-parameter estimate, never a reconstructed historical APY.
 type WeETHFeeEstimate struct {
-	Status              string            `json:"status"`
-	Model               string            `json:"model"`
-	LogSource           string            `json:"logSource"`
-	LogSourceVerified   bool              `json:"logSourceVerified"`
-	SwapStorage         *SwapStorageStats `json:"swapStorage,omitempty"`
-	Reasons             []string          `json:"reasons,omitempty"`
-	Assumptions         []string          `json:"assumptions"`
-	Pool                common.Address    `json:"pool" swaggertype:"string"`
-	WindowDays          int               `json:"windowDays"`
-	StartBlock          *uint64           `json:"startBlock"`
-	EndBlock            uint64            `json:"endBlock"`
-	StartBlockHash      *common.Hash      `json:"startBlockHash" swaggertype:"string"`
-	EndBlockHash        common.Hash       `json:"endBlockHash" swaggertype:"string"`
-	CoveredSeconds      *uint64           `json:"coveredSeconds"`
-	RangesTotal         int               `json:"rangesTotal"`
-	RangesDone          int               `json:"rangesDone"`
-	Swaps               *int              `json:"swaps"`
-	LogFailure          *FeeLogFailure    `json:"logFailure,omitempty"`
-	ReferenceCapitalETH *string           `json:"referenceCapitalEth"`
-	DynamicFeeFraction  *string           `json:"dynamicFeeFraction"`
-	AdminFeeFraction    *string           `json:"adminFeeFraction"`
-	EstimatedLPFeesETH  *string           `json:"estimatedLpFeesEth"`
-	EstimatedAPR        *float64          `json:"estimatedApr"`
+	Status              string                      `json:"status"`
+	Model               string                      `json:"model"`
+	LogSource           string                      `json:"logSource"`
+	LogSourceVerified   bool                        `json:"logSourceVerified"`
+	SwapStorage         *SwapStorageStats           `json:"swapStorage,omitempty"`
+	Reasons             []string                    `json:"reasons,omitempty"`
+	Assumptions         []string                    `json:"assumptions"`
+	Pool                common.Address              `json:"pool" swaggertype:"string"`
+	WindowDays          int                         `json:"windowDays"`
+	StartBlock          *uint64                     `json:"startBlock"`
+	EndBlock            uint64                      `json:"endBlock"`
+	StartBlockHash      *common.Hash                `json:"startBlockHash" swaggertype:"string"`
+	EndBlockHash        common.Hash                 `json:"endBlockHash" swaggertype:"string"`
+	CoveredSeconds      *uint64                     `json:"coveredSeconds"`
+	RangesTotal         int                         `json:"rangesTotal"`
+	RangesDone          int                         `json:"rangesDone"`
+	Swaps               *int                        `json:"swaps"`
+	LogFailure          *FeeLogFailure              `json:"logFailure,omitempty"`
+	ReferenceCapitalETH *string                     `json:"referenceCapitalEth"`
+	DynamicFeeFraction  *string                     `json:"dynamicFeeFraction"`
+	AdminFeeFraction    *string                     `json:"adminFeeFraction"`
+	EstimatedLPFeesETH  *string                     `json:"estimatedLpFeesEth"`
+	EstimatedAPR        *float64                    `json:"estimatedApr"`
+	Historical          *WeETHHistoricalFeeEstimate `json:"historical,omitempty"`
+}
+
+// A sampled historical estimate, not a reconstruction of actual per-operation
+// fees. Its APY is hypothetical annualized compounding of the observed fee return.
+type WeETHHistoricalFeeEstimate struct {
+	Status                string           `json:"status"`
+	Model                 string           `json:"model"`
+	Scope                 string           `json:"scope"`
+	WindowDays            int              `json:"windowDays"`
+	StartBlock            uint64           `json:"startBlock"`
+	EndBlock              uint64           `json:"endBlock"`
+	StartBlockHash        common.Hash      `json:"startBlockHash" swaggertype:"string"`
+	EndBlockHash          common.Hash      `json:"endBlockHash" swaggertype:"string"`
+	StartTimestamp        uint64           `json:"startTimestamp"`
+	EndTimestamp          uint64           `json:"endTimestamp"`
+	Reasons               []string         `json:"reasons,omitempty"`
+	Assumptions           []string         `json:"assumptions"`
+	EstimatedAPR          *float64         `json:"estimatedApr"`
+	EstimatedAPY          *float64         `json:"estimatedApy"`
+	ObservedReturnPercent *float64         `json:"observedReturnPercent"`
+	EstimatedLPFeesETH    *string          `json:"estimatedLpFeesEth"`
+	SampleCount           int              `json:"sampleCount"`
+	MaxSampleGapSeconds   uint64           `json:"maxSampleGapSeconds"`
+	Samples               []WeETHFeeSample `json:"samples"`
+}
+
+type WeETHFeeSample struct {
+	BlockNumber        uint64      `json:"blockNumber"`
+	BlockHash          common.Hash `json:"blockHash" swaggertype:"string"`
+	Timestamp          uint64      `json:"timestamp"`
+	CapitalETH         string      `json:"capitalEth"`
+	WeETHRate          string      `json:"weethRate"`
+	DynamicFeeFraction string      `json:"dynamicFeeFraction"`
+	AdminFeeFraction   string      `json:"adminFeeFraction"`
 }
 
 type SwapStorageStats struct {

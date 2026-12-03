@@ -61,7 +61,7 @@ func run(ctx context.Context, args []string, output, diagnostics io.Writer) erro
 	withDiagnostics := flags.Bool("diagnostics", false, "check the standard 2/5 pools or explicit -gauges with price provenance and PoolUtilities comparison")
 	blockNumber := flags.Uint64("block", 0, "diagnostics snapshot block (implies strict prices), or required final block with -bold-campaigns")
 	strictPrices := flags.Bool("strict-prices", false, "diagnostics only: read all prices at the snapshot block in an isolated cache")
-	weethFeeDays := flags.Int("weeth-fee-days", 0, "optional snapshot-parameter fee APR estimate for the explicit weETH gauge only: 1, 7 or 30 days")
+	weethFeeDays := flags.Int("weeth-fee-days", 0, "optional weETH swap-fee estimates: snapshot APR and sampled historical APR/APY; explicit weETH gauge only, 1, 7 or 30 days")
 	boldCampaigns := flags.Bool("bold-campaigns", false, "isolated BOLD publication and historical price/capital check; requires -from and -block; no server or database")
 	if err := flags.Parse(args); err != nil {
 		return err

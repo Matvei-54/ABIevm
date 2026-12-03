@@ -195,7 +195,7 @@ func (h *Handler) HandleGetCurveReserves(c echo.Context) error {
 }
 
 // @Summary      Получить пулы StakeDAO из блокчейна
-// @Description  По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. Для BOLD/USDC yieldBreakdown.boldHistorical читает проверенный исторический APR из сохранённых результатов без запуска RPC-расчёта BOLD. Компонент содержит период, root и блок подтверждения не позднее блока запроса. В apr пула включены crv и vaultExtra; исторический BOLD, gauge-проекция и торговая APY показаны отдельно.
+// @Description  По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. BOLD/USDC boldHistorical читает сохранённый исторический APR. weETH/WETH trading.estimate читает последнюю историческую оценку из памяти, сформированную явным weethFeeDays; повторного сканирования нет, период и блок показаны, текущая apy остаётся null. В apr пула включены crv и vaultExtra; исторические оценки, gauge-проекция и торговая APY показаны отдельно.
 // @Tags         StakeDao
 // @Accept       json
 // @Produce      json
@@ -227,7 +227,7 @@ func (h *Handler) HandleGetStakeDaoReserves(c echo.Context) error {
 }
 
 // @Summary      Диагностика выбранных пулов StakeDAO
-// @Description  Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций и Postgres. Состав APR, цены, торговая APY поддержанных моделей, маршрут наград BOLD. Исторический BOLD-компонент читается из готовых результатов (Postgres/память), отдельно от текущего APR. weethFeeDays отдельно включает скан swaps и оценку fee APR только для weETH/WETH. Не более 5 RPC/с и 300 попыток.
+// @Description  Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций. Исторический BOLD-компонент читается из готовых результатов отдельно от текущего APR. weethFeeDays включает swaps weETH/WETH из Postgres/RPC: прежнюю snapshot-оценку APR и historical с оценочными APR/APY по историческим комиссиям, курсам и капиталу (до 17 срезов). yieldBreakdown.trading.estimate содержит новую оценку; подтверждённая apy остаётся null. Курс weETH сам по себе не считается торговой прибылью. 5 RPC/с, 300 попыток.
 // @Tags         StakeDao
 // @Produce      json
 // @Param        network  path      string true "Поддерживаемая сеть: ethereum"
@@ -235,7 +235,7 @@ func (h *Handler) HandleGetStakeDaoReserves(c echo.Context) error {
 // @Param        gauges   query     string false "1–5 gauge через запятую; при указании limit не используется"
 // @Param        block    query     string false "Десятичный номер блока; включает строгие цены этого блока"
 // @Param        strictPrices query bool false "Изолированные цены выбранного блока без общего кэша" default(false)
-// @Param        weethFeeDays query int false "Оценка fee APR по swaps за 1/7/30 дней; только один weETH/WETH gauge. Не APY; использует параметры конечного блока" Enums(1,7,30)
+// @Param        weethFeeDays query int false "1/7/30 дней, только weETH gauge. historical/estimate: оценочные APR/APY по историческим срезам; верхняя apy не заполняется" Enums(1,7,30)
 // @Success      200      {object}  dto.StakeDAOPoolsResponse
 // @Failure      400      {object}  map[string]string
 // @Failure      502      {object}  map[string]string

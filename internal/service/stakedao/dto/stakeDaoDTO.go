@@ -86,14 +86,15 @@ type StakeDAOAPRComponent struct {
 }
 
 type StakeDAOTradingYield struct {
-	APY        *float64                `json:"apy"`
-	Status     string                  `json:"status"`
-	Source     string                  `json:"source"`
-	WindowDays *int                    `json:"windowDays"`
-	Reasons    []string                `json:"reasons,omitempty"`
-	Scope      string                  `json:"scope"`
-	Pool       *common.Address         `json:"pool" swaggertype:"string"`
-	Windows    []StakeDAOTradingWindow `json:"windows,omitempty"`
+	Estimate   *WeETHHistoricalFeeEstimate `json:"estimate,omitempty"`
+	APY        *float64                    `json:"apy"`
+	Status     string                      `json:"status"`
+	Source     string                      `json:"source"`
+	WindowDays *int                        `json:"windowDays"`
+	Reasons    []string                    `json:"reasons,omitempty"`
+	Scope      string                      `json:"scope"`
+	Pool       *common.Address             `json:"pool" swaggertype:"string"`
+	Windows    []StakeDAOTradingWindow     `json:"windows,omitempty"`
 }
 
 type StakeDAOTradingWindow struct {
