@@ -436,6 +436,25 @@ definitions:
       stage:
         type: string
     type: object
+  dto.StakeDAOPoolReads:
+    properties:
+      averageBatchSize:
+        type: number
+      batches:
+        type: integer
+      elapsedMilliseconds:
+        type: integer
+      getterRequests:
+        type: integer
+      gettersSent:
+        type: integer
+      peakInFlight:
+        type: integer
+      uniqueGetters:
+        type: integer
+      workers:
+        type: integer
+    type: object
   dto.StakeDAOPoolState:
     properties:
       blockNumber:
@@ -505,6 +524,8 @@ definitions:
         type: array
       network:
         type: string
+      poolReads:
+        $ref: '#/definitions/dto.StakeDAOPoolReads'
       pools:
         items:
           $ref: '#/definitions/dto.StakeDAOPool'
@@ -524,6 +545,8 @@ definitions:
         type: integer
       network:
         type: string
+      poolReads:
+        $ref: '#/definitions/dto.StakeDAOPoolReads'
       pools:
         items:
           $ref: '#/definitions/dto.StakeDAOPoolSummary'
@@ -1283,7 +1306,8 @@ paths:
         priceResolution показывает покрытие и причину частичного ответа; priceResolution.tokens
         содержит маршрут, результат, метод/контракт ошибки и отличает незапущенный
         поиск от прерванного; недоступные цены/APR остаются null. Ограничение этапа
-        цен не отменяет проверку snapshot.'
+        цен не отменяет проверку snapshot. poolReads показывает длительность чтений
+        пулов, число и заполнение Multicall-пакетов, максимум одновременных пакетов.'
       parameters:
       - description: 'Поддерживаемая сеть: ethereum'
         in: path
@@ -1460,9 +1484,10 @@ paths:
         изменения LP supply и сверкой по состояниям (до 17 базовых и 4 дополнительных
         срезов). historical.liquidity содержит блоки, транзакции и позиции mint/burn,
         а также состояния до/после двух крупнейших операций. yieldBreakdown.trading.estimate
-        содержит оценку; подтверждённая apy остаётся null. priceResolution.tokens
-        показывает результат маршрута каждой запрошенной цены, включая причину отказа
-        EMA/оракула. 5 RPC/с, 300 попыток.'
+        содержит оценку; подтверждённая apy остаётся null. poolReads показывает статистику
+        чтений выбранных пулов. priceResolution.tokens показывает результат маршрута
+        каждой запрошенной цены, включая причину отказа EMA/оракула. 5 RPC/с, 300
+        попыток.'
       parameters:
       - description: 'Поддерживаемая сеть: ethereum'
         in: path

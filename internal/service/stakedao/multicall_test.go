@@ -395,6 +395,12 @@ func TestFull359PoolLoadUsesBoundedCrossPoolBatches(t *testing.T) {
 			t.Fatalf("reordered/incomplete pool %d: %+v", i, pool)
 		}
 	}
+	if result.PoolReads == nil || result.PoolReads.Workers != stakeDAOPoolWorkers || result.PoolReads.PeakInFlight > stakeDAOMulticallInFlight || result.PoolReads.Batches <= 0 || result.PoolReads.AverageBatchSize < 1 || result.PoolReads.AverageBatchSize > stakeDAOMulticallBatchSize {
+		t.Fatalf("missing or inconsistent pool read statistics: %+v", result.PoolReads)
+	}
+	if result.Summary().PoolReads != result.PoolReads {
+		t.Fatal("compact response hid pool read statistics")
+	}
 	if len(f.callBlocks) > 5*len(vaults) {
 		t.Fatalf("too many eth_call requests: %d", len(f.callBlocks))
 	}
@@ -663,4 +669,57 @@ type parallelBatchProbe struct {
 
 func (p *parallelBatchProbe) CallContract(ctx context.Context, msg ethereum.CallMsg, block *big.Int) ([]byte, error) {
 	return p.call(ctx, msg, block)
+}
+
+func TestWiderPoolPreparationPreservesValuesAndRPCBounds(t *testing.T) {
+	type runResult struct {
+		pools  []dto.StakeDAOPool
+		issues []dto.StakeDAOPoolError
+		stats  *dto.StakeDAOPoolReads
+	}
+	run := func(preparations int) runResult {
+		s, f, vaults := multiPoolFixture(t, 96)
+		s.controller, s.chainID, s.snapshotTime = f.controller, 1, f.headerTime
+		var attempts, active, peak atomic.Int32
+		s.client = &parallelBatchProbe{stakeDAORPC: f, call: func(ctx context.Context, msg ethereum.CallMsg, block *big.Int) ([]byte, error) {
+			attempt := attempts.Add(1)
+			n := active.Add(1)
+			defer active.Add(-1)
+			for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {
+			}
+			// Unequal provider latency separates pool workers' dependency stages.
+			timer := time.NewTimer(time.Duration(15+attempt%4*3) * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return f.CallContract(ctx, msg, block)
+		}}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		pools, issues, stats, err := s.loadPoolsAtWithWorkers(ctx, big.NewInt(4500), vaults, nil, preparations)
+		if err != nil || len(pools) != len(vaults) {
+			t.Fatalf("pool preparation failed: %v pools=%d", err, len(pools))
+		}
+		if stats.Batches != int(attempts.Load()) || stats.PeakInFlight > 4 || peak.Load() > 4 || active.Load() != 0 || stats.GettersSent != stats.UniqueGetters {
+			t.Fatalf("unbounded, repeated or unfinished reads: %+v peak=%d active=%d", stats, peak.Load(), active.Load())
+		}
+		for i := range pools {
+			pools[i].UpdatedAt = time.Time{}
+		}
+		return runResult{pools, issues, stats}
+	}
+	before, after := run(8), run(32)
+	if !reflect.DeepEqual(before.pools, after.pools) || !reflect.DeepEqual(before.issues, after.issues) {
+		t.Fatal("wider preparation changed values, order or failure classification")
+	}
+	// Exact batch occupancy and wall time depend on goroutine scheduling and
+	// provider latency. Verify unchanged work and bounded batches instead of
+	// making an unstable speed promise in the assertion.
+	if before.stats.GettersSent != after.stats.GettersSent || after.stats.Workers != 32 || after.stats.AverageBatchSize < 1 || after.stats.AverageBatchSize > stakeDAOMulticallBatchSize {
+		t.Fatalf("wider preparation skipped work or exceeded batch bounds: before=%+v after=%+v", before.stats, after.stats)
+	}
+	t.Logf("96 fixture pools, same values: 8 workers %+v; 32 workers %+v", before.stats, after.stats)
 }

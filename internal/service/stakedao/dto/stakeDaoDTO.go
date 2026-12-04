@@ -152,6 +152,7 @@ type StakeDAOReward struct {
 }
 
 type StakeDAOPoolsResponse struct {
+	PoolReads            *StakeDAOPoolReads       `json:"poolReads,omitempty"`
 	PriceResolution      *StakeDAOPriceResolution `json:"priceResolution,omitempty"`
 	RequestedBlockNumber *uint64                  `json:"requestedBlockNumber,omitempty"`
 	Network              string                   `json:"network"`
@@ -225,6 +226,7 @@ type StakeDAOPoolSummary struct {
 }
 
 type StakeDAOPoolsSummaryResponse struct {
+	PoolReads       *StakeDAOPoolReads       `json:"poolReads,omitempty"`
 	PriceResolution *StakeDAOPriceResolution `json:"priceResolution,omitempty"`
 	Network         string                   `json:"network"`
 	BlockNumber     uint64                   `json:"blockNumber"`
@@ -232,7 +234,7 @@ type StakeDAOPoolsSummaryResponse struct {
 }
 
 func (r *StakeDAOPoolsResponse) Summary() StakeDAOPoolsSummaryResponse {
-	result := StakeDAOPoolsSummaryResponse{Network: r.Network, BlockNumber: r.BlockNumber, PriceResolution: r.PriceResolution, Pools: make([]StakeDAOPoolSummary, 0, len(r.Pools))}
+	result := StakeDAOPoolsSummaryResponse{Network: r.Network, BlockNumber: r.BlockNumber, PriceResolution: r.PriceResolution, PoolReads: r.PoolReads, Pools: make([]StakeDAOPoolSummary, 0, len(r.Pools))}
 	for _, pool := range r.Pools {
 		result.Pools = append(result.Pools, StakeDAOPoolSummary{
 			Name: pool.Name, APR: pool.APR, Symbol: pool.Symbol,
@@ -250,4 +252,16 @@ type StakeDAOPriceResolution struct {
 	Available           int                 `json:"tokensAvailable"`
 	BudgetSeconds       float64             `json:"budgetSeconds"`
 	ElapsedMilliseconds int64               `json:"elapsedMilliseconds"`
+}
+
+// Request-local counts for the pools stage, not price/history RPCs.
+type StakeDAOPoolReads struct {
+	Workers             int     `json:"workers"`
+	Batches             int     `json:"batches"`
+	GettersSent         int     `json:"gettersSent"`
+	GetterRequests      int     `json:"getterRequests"`
+	UniqueGetters       int     `json:"uniqueGetters"`
+	AverageBatchSize    float64 `json:"averageBatchSize"`
+	PeakInFlight        int     `json:"peakInFlight"`
+	ElapsedMilliseconds int64   `json:"elapsedMilliseconds"`
 }

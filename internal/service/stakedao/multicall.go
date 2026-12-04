@@ -1,6 +1,7 @@
 package stakedao
 
 import (
+	dto "ABIevm/internal/service/stakedao/dto"
 	"context"
 	"errors"
 	"fmt"
@@ -175,16 +176,22 @@ type snapshotFuture struct {
 // Its dispatcher bounds concurrent RPC batches: pool workers share batches and
 // in-flight reads, not mutable decoded ABI values. Nothing survives the request.
 type snapshotBatcher struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	done    chan struct{}
-	queue   chan *snapshotFuture
-	client  stakeDAORPC
-	block   *big.Int
-	mu      sync.Mutex
-	entries map[snapshotKey]*snapshotFuture
-	parsers map[string]abi.ABI
-	failure error
+	ctx            context.Context
+	cancel         context.CancelFunc
+	done           chan struct{}
+	queue          chan *snapshotFuture
+	client         stakeDAORPC
+	block          *big.Int
+	mu             sync.Mutex
+	entries        map[snapshotKey]*snapshotFuture
+	parsers        map[string]abi.ABI
+	failure        error
+	workers        int
+	getterRequests int
+	batchesSent    int
+	gettersSent    int
+	active         int
+	peak           int
 }
 
 func newSnapshotBatcher(ctx context.Context, client stakeDAORPC, block *big.Int) *snapshotBatcher {
@@ -211,6 +218,9 @@ func (b *snapshotBatcher) err() error {
 
 func (b *snapshotBatcher) read(ctx context.Context, block *big.Int, reads []snapshotRead) []snapshotResult {
 	results := make([]snapshotResult, len(reads))
+	b.mu.Lock()
+	b.getterRequests += len(reads)
+	b.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		for i := range results {
 			results[i].err = err
@@ -305,7 +315,7 @@ func (b *snapshotBatcher) run() {
 		pending := []*snapshotFuture{first}
 		// A short coalescing window lets other pool workers submit independent
 		// getters; batches and the queue stay bounded even with a slow provider.
-		timer := time.NewTimer(time.Millisecond)
+		timer := time.NewTimer(5 * time.Millisecond)
 	collect:
 		for len(pending) < stakeDAOMulticallBatchSize {
 			select {
@@ -338,6 +348,13 @@ func (b *snapshotBatcher) run() {
 		go func(pending []*snapshotFuture, calls []multicallInput) {
 			defer active.Done()
 			defer func() { <-slots }()
+			b.mu.Lock()
+			b.batchesSent++
+			b.gettersSent += len(calls)
+			b.active++
+			b.peak = max(b.peak, b.active)
+			b.mu.Unlock()
+			defer func() { b.mu.Lock(); b.active--; b.mu.Unlock() }()
 			out, err := executeMulticall(b.ctx, b.client, b.block, calls)
 			if err != nil {
 				b.mu.Lock()
@@ -358,4 +375,14 @@ func (b *snapshotBatcher) run() {
 			}
 		}(pending, calls)
 	}
+}
+
+func (b *snapshotBatcher) report() dto.StakeDAOPoolReads {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	report := dto.StakeDAOPoolReads{Workers: b.workers, Batches: b.batchesSent, GettersSent: b.gettersSent, GetterRequests: b.getterRequests, UniqueGetters: len(b.entries), PeakInFlight: b.peak}
+	if b.batchesSent > 0 {
+		report.AverageBatchSize = float64(b.gettersSent) / float64(b.batchesSent)
+	}
+	return report
 }

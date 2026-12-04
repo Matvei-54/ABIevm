@@ -246,7 +246,7 @@ func (s *StakeDAOService) getPoolsSelected(ctx context.Context, network string, 
 	if requestedBlock != 0 {
 		response.RequestedBlockNumber = &requestedBlock
 	}
-	response.Pools, response.Errors, err = s.loadPoolsAt(ctx, block, vaults, sample)
+	response.Pools, response.Errors, response.PoolReads, err = s.loadPoolsAt(ctx, block, vaults, sample)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +294,7 @@ func (s *StakeDAOService) getPoolsSelected(ctx context.Context, network string, 
 	if s.prices != nil {
 		priceWorkers = 1
 		if _, ok := s.prices.(prices.SnapshotProvider); ok && sample == nil {
-			priceWorkers = stakeDAOPoolWorkers
+			priceWorkers = stakeDAOPriceWorkers
 		}
 	}
 	progress.pricesStarted(priceWorkers)
@@ -468,21 +468,37 @@ func (s *StakeDAOService) snapshotCall(ctx context.Context, block *big.Int, cont
 	return parsed.Unpack(method, raw)
 }
 
-const stakeDAOPoolWorkers = 8
+// More pool preparations fill batches without increasing simultaneous RPCs.
+const stakeDAOPoolWorkers = 32
+const stakeDAOPriceWorkers = 8
 
 // Pool workers only produce request-local values. A single dispatcher groups
 // their reads into Multicall; the shared RPC limiter still sees every batch.
-func (s *StakeDAOService) loadPoolsAt(ctx context.Context, block *big.Int, vaults []StakeDAOVaultInfo, sample *poolSample) ([]dto.StakeDAOPool, []dto.StakeDAOPoolError, error) {
+func (s *StakeDAOService) loadPoolsAt(ctx context.Context, block *big.Int, vaults []StakeDAOVaultInfo, sample *poolSample) ([]dto.StakeDAOPool, []dto.StakeDAOPoolError, *dto.StakeDAOPoolReads, error) {
+	return s.loadPoolsAtWithWorkers(ctx, block, vaults, sample, stakeDAOPoolWorkers)
+}
+
+func (s *StakeDAOService) loadPoolsAtWithWorkers(ctx context.Context, block *big.Int, vaults []StakeDAOVaultInfo, sample *poolSample, preparations int) ([]dto.StakeDAOPool, []dto.StakeDAOPoolError, *dto.StakeDAOPoolReads, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	loader := *s
 	loader.batches = newSnapshotBatcher(ctx, s.client, block)
-	defer loader.batches.close()
+	started := time.Now()
+	report := &dto.StakeDAOPoolReads{}
+	defer func() {
+		loader.batches.close()
+		*report = loader.batches.report()
+		report.ElapsedMilliseconds = time.Since(started).Milliseconds()
+		if p := progressFrom(ctx); p != nil {
+			p.logger.Info("StakeDAO pool reads", "event", "pool_reads_done", "stage", "pools", "pool_workers", report.Workers, "rpc_concurrency_limit", stakeDAOMulticallInFlight, "rpc_peak", report.PeakInFlight, "batches", report.Batches, "getters_sent", report.GettersSent, "average_batch_size", report.AverageBatchSize, "elapsed_ms", report.ElapsedMilliseconds)
+		}
+	}()
 	progress := progressFrom(ctx)
-	workers := min(stakeDAOPoolWorkers, len(vaults))
+	workers := min(max(1, preparations), stakeDAOPoolWorkers, len(vaults))
 	if sample != nil {
 		workers = min(1, len(vaults)) // Keep the manual sample's selection/budget sequential.
 	}
+	loader.batches.workers = workers
 	progress.poolStarted(len(vaults), workers)
 	pools := make([]dto.StakeDAOPool, 0, len(vaults))
 	var issues []dto.StakeDAOPoolError
@@ -493,7 +509,7 @@ func (s *StakeDAOService) loadPoolsAt(ctx context.Context, block *big.Int, vault
 			}
 			pool, errors, err := loader.loadPoolAt(ctx, info, block)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, report, err
 			}
 			if pool != nil {
 				pools = append(pools, *pool)
@@ -501,7 +517,7 @@ func (s *StakeDAOService) loadPoolsAt(ctx context.Context, block *big.Int, vault
 			issues = append(issues, errors...)
 			progress.poolProgress(index+1, len(pools), len(vaults), info.Gauge)
 		}
-		return pools, issues, ctx.Err()
+		return pools, issues, report, ctx.Err()
 	}
 	type poolResult struct {
 		index  int
@@ -560,13 +576,13 @@ func (s *StakeDAOService) loadPoolsAt(ctx context.Context, block *big.Int, vault
 		progress.poolProgress(visited, loaded, len(vaults), vaults[result.index].Gauge)
 	}
 	if err := loader.batches.err(); err != nil {
-		return nil, nil, err
+		return nil, nil, report, err
 	}
 	if firstErr != nil {
-		return nil, nil, firstErr
+		return nil, nil, report, firstErr
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, report, err
 	}
 	for _, result := range ordered {
 		if result.pool != nil {
@@ -574,7 +590,7 @@ func (s *StakeDAOService) loadPoolsAt(ctx context.Context, block *big.Int, vault
 		}
 		issues = append(issues, result.issues...)
 	}
-	return pools, issues, nil
+	return pools, issues, report, nil
 }
 
 func (s *StakeDAOService) loadPoolAt(ctx context.Context, info StakeDAOVaultInfo, block *big.Int) (*dto.StakeDAOPool, []dto.StakeDAOPoolError, error) {
