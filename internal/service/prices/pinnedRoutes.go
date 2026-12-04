@@ -127,7 +127,7 @@ func (r *contractResolver) curveEMA(token common.Address, depth int, route pinne
 			}
 			expected := new(big.Int).Exp(big.NewInt(10), big.NewInt(36-int64(d)), nil)
 			if rates[i] == nil || rates[i].Cmp(expected) != 0 {
-				return Quote{}, errors.New("EMA uses unsupported dynamic normalization rates")
+				return Quote{}, validationFailure("ema_dynamic_rates_unsupported")
 			}
 		}
 	}
@@ -146,7 +146,7 @@ func (r *contractResolver) curveEMA(token common.Address, depth int, route pinne
 	observed := new(big.Int).And(packed, mask)
 	const maxAge = uint64(2 * time.Hour / time.Second)
 	if !observed.IsUint64() || observed.Sign() == 0 || observed.Uint64() > r.snapshot.Timestamp || r.snapshot.Timestamp-observed.Uint64() >= maxAge {
-		return Quote{}, errors.New("invalid or stale EMA observation")
+		return Quote{}, validationFailure("ema_observation_invalid_or_stale")
 	}
 	method := "price_oracle"
 	var args []interface{}
@@ -186,7 +186,7 @@ func (r *contractResolver) curveEMA(token common.Address, depth int, route pinne
 			usd = price
 		}
 		if decimal.NewFromBigInt(balance, -int32(d)).Mul(usd).LessThan(decimal.NewFromInt(100000)) {
-			return Quote{}, errors.New("EMA pool liquidity below 100000 USD per side")
+			return Quote{}, validationFailure("ema_liquidity_below_minimum")
 		}
 	}
 	deadline := time.Unix(int64(observed.Uint64()+maxAge), 0)

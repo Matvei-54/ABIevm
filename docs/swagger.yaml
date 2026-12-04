@@ -541,6 +541,10 @@ definitions:
         type: string
       status:
         type: string
+      tokens:
+        items:
+          $ref: '#/definitions/prices.Resolution'
+        type: array
       tokensAvailable:
         type: integer
       tokensRequested:
@@ -849,6 +853,29 @@ definitions:
         type: string
       storage:
         $ref: '#/definitions/dto.SwapStorageStats'
+    type: object
+  prices.Resolution:
+    properties:
+      blockNumber:
+        type: integer
+      contract:
+        type: string
+      elapsedMilliseconds:
+        type: integer
+      httpStatus:
+        type: integer
+      method:
+        type: string
+      reason:
+        type: string
+      route:
+        type: string
+      rpcCode:
+        type: integer
+      status:
+        type: string
+      token:
+        type: string
     type: object
   stakedao.BOLDAllocationEvidence:
     properties:
@@ -1253,8 +1280,10 @@ paths:
         повторного сканирования нет, период и блок показаны, текущая apy остаётся
         null. В apr пула включены crv и vaultExtra; исторические оценки, gauge-проекция
         и торговая APY показаны отдельно. Поиск цен ограничен отдельным бюджетом:
-        priceResolution показывает покрытие и причину частичного ответа; недоступные
-        цены/APR остаются null. Ограничение этапа цен не отменяет проверку snapshot.'
+        priceResolution показывает покрытие и причину частичного ответа; priceResolution.tokens
+        содержит маршрут, результат, метод/контракт ошибки и отличает незапущенный
+        поиск от прерванного; недоступные цены/APR остаются null. Ограничение этапа
+        цен не отменяет проверку snapshot.'
       parameters:
       - description: 'Поддерживаемая сеть: ethereum'
         in: path
@@ -1431,7 +1460,9 @@ paths:
         изменения LP supply и сверкой по состояниям (до 17 базовых и 4 дополнительных
         срезов). historical.liquidity содержит блоки, транзакции и позиции mint/burn,
         а также состояния до/после двух крупнейших операций. yieldBreakdown.trading.estimate
-        содержит оценку; подтверждённая apy остаётся null. 5 RPC/с, 300 попыток.'
+        содержит оценку; подтверждённая apy остаётся null. priceResolution.tokens
+        показывает результат маршрута каждой запрошенной цены, включая причину отказа
+        EMA/оракула. 5 RPC/с, 300 попыток.'
       parameters:
       - description: 'Поддерживаемая сеть: ethereum'
         in: path

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"ABIevm/internal/service/prices"
@@ -30,11 +31,11 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 	}
 	priceCtx := ctx
 	cancel := func() {}
-	var report *dto.StakeDAOPriceResolution
+	report := &dto.StakeDAOPriceResolution{Status: "available"}
 	if bounded {
 		var budget time.Duration
 		priceCtx, cancel, budget = loadStageContext(ctx, 2*time.Minute, time.Minute)
-		report = &dto.StakeDAOPriceResolution{Status: "available", BudgetSeconds: budget.Seconds()}
+		report.BudgetSeconds = budget.Seconds()
 		// Common reward/dependency tokens first. A bounded cold pass then helps
 		// the largest number of pools; pool response order is unaffected.
 		counts := make(map[common.Address]int)
@@ -55,6 +56,33 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 		tokens = unique
 		report.Requested = len(tokens)
 	}
+	// Keep evidence local to this invocation, including roots never scheduled.
+	uniqueTokens := make([]common.Address, 0, len(tokens))
+	observations := make(map[common.Address]prices.Resolution)
+	for _, token := range tokens {
+		if token == (common.Address{}) {
+			continue
+		}
+		if _, ok := observations[token]; !ok {
+			uniqueTokens = append(uniqueTokens, token)
+			observations[token] = prices.Resolution{Token: token, BlockNumber: block, Route: prices.PriceRoute(token), Status: "not_started"}
+		}
+	}
+	tokens = uniqueTokens
+	report.Requested = len(tokens)
+	var observationMu sync.Mutex
+	observe := func(info prices.Resolution) {
+		observationMu.Lock()
+		defer observationMu.Unlock()
+		observations[info.Token] = info
+		// Keep the BOLD route visible even if a fatal transport error later
+		// makes the HTTP handler return its standard 502 response.
+		if info.Token == common.HexToAddress("0xefc6516323fbd28e80b85a497b65a86243a54b3e") && info.Status != "started" {
+			if p := progressFrom(ctx); p != nil {
+				p.logger.Info("StakeDAO BOLD LP price route", "event", "price_route_done", "stage", "prices", "token", info.Token.Hex(), "block", info.BlockNumber, "route", info.Route, "status", info.Status, "reason", info.Reason, "contract", info.Contract.Hex(), "method", info.Method, "http_status", info.HTTPStatus, "rpc_code", info.RPCCode, "elapsed_ms", info.ElapsedMilliseconds)
+			}
+		}
+	}
 	defer cancel()
 	if report != nil && len(tokens) == 0 {
 		return report, nil
@@ -62,7 +90,7 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 	started := time.Now()
 	var priceErr error
 	if provider, ok := s.prices.(prices.SnapshotProvider); ok {
-		priceErr = provider.EnsurePricesAt(priceCtx, s.chainID, tokens, prices.Snapshot{Caller: s.client, Block: block, Timestamp: s.snapshotTime, Workers: workers})
+		priceErr = provider.EnsurePricesAt(priceCtx, s.chainID, tokens, prices.Snapshot{Caller: s.client, Block: block, Timestamp: s.snapshotTime, Workers: workers, Observe: observe})
 	} else {
 		priceErr = s.prices.EnsurePrices(priceCtx, s.chainID, tokens)
 	}
@@ -79,7 +107,26 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 		for _, token := range tokens {
 			if _, err := s.prices.GetTokenPrice(ctx, token, s.chainID); err == nil {
 				report.Available++
+				info := observations[token]
+				if info.Status != "available" && info.Status != "cache_hit" {
+					info.Status, info.Reason = "available", ""
+				}
+				observations[token] = info
 			}
+		}
+		for _, token := range tokens {
+			info := observations[token]
+			if limited {
+				switch info.Status {
+				case "not_started":
+					info.Reason = "budget_exceeded_before_start"
+				case "started":
+					info.Status, info.Reason = "interrupted", "deadline_exceeded"
+				}
+			} else if info.Status == "not_started" {
+				info.Status, info.Reason = "unavailable", "provider_diagnostics_unavailable"
+			}
+			report.Tokens = append(report.Tokens, info)
 		}
 		if report.Available < report.Requested || limited {
 			report.Status, report.Reason = "partial", "price_unavailable"

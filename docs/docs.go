@@ -113,7 +113,7 @@ const docTemplate = `{
         },
         "/reservesStakedao/{network}": {
             "get": {
-                "description": "По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. BOLD/USDC boldHistorical читает сохранённый исторический APR. weETH/WETH trading.estimate читает последнюю историческую оценку из памяти, сформированную явным weethFeeDays; повторного сканирования нет, период и блок показаны, текущая apy остаётся null. В apr пула включены crv и vaultExtra; исторические оценки, gauge-проекция и торговая APY показаны отдельно. Поиск цен ограничен отдельным бюджетом: priceResolution показывает покрытие и причину частичного ответа; недоступные цены/APR остаются null. Ограничение этапа цен не отменяет проверку snapshot.",
+                "description": "По умолчанию: name, apr, symbol, address (vault), apy, status (полнота APR). APR относится к vault_rewards: CRV и активным выплатам RewardVault. APY — торговая доходность за 30 дней для проверенных fixed-rate Curve-пулов, требуется историческое состояние RPC. details=true добавляет state и yieldBreakdown с окнами 7/30 дней, источниками, блоками и причинами недоступности. BOLD/USDC boldHistorical читает сохранённый исторический APR. weETH/WETH trading.estimate читает последнюю историческую оценку из памяти, сформированную явным weethFeeDays; повторного сканирования нет, период и блок показаны, текущая apy остаётся null. В apr пула включены crv и vaultExtra; исторические оценки, gauge-проекция и торговая APY показаны отдельно. Поиск цен ограничен отдельным бюджетом: priceResolution показывает покрытие и причину частичного ответа; priceResolution.tokens содержит маршрут, результат, метод/контракт ошибки и отличает незапущенный поиск от прерванного; недоступные цены/APR остаются null. Ограничение этапа цен не отменяет проверку snapshot.",
                 "consumes": [
                     "application/json"
                 ],
@@ -339,7 +339,7 @@ const docTemplate = `{
         },
         "/reservesStakedao/{network}/diagnostics": {
             "get": {
-                "description": "Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций. Исторический BOLD-компонент читается из готовых результатов отдельно от текущего APR. weethFeeDays включает swaps и LP mint/burn weETH/WETH из Postgres/RPC: snapshot APR и historical с оценочными APR/APY, точным порядком изменения LP supply и сверкой по состояниям (до 17 базовых и 4 дополнительных срезов). historical.liquidity содержит блоки, транзакции и позиции mint/burn, а также состояния до/после двух крупнейших операций. yieldBreakdown.trading.estimate содержит оценку; подтверждённая apy остаётся null. 5 RPC/с, 300 попыток.",
+                "description": "Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций. Исторический BOLD-компонент читается из готовых результатов отдельно от текущего APR. weethFeeDays включает swaps и LP mint/burn weETH/WETH из Postgres/RPC: snapshot APR и historical с оценочными APR/APY, точным порядком изменения LP supply и сверкой по состояниям (до 17 базовых и 4 дополнительных срезов). historical.liquidity содержит блоки, транзакции и позиции mint/burn, а также состояния до/после двух крупнейших операций. yieldBreakdown.trading.estimate содержит оценку; подтверждённая apy остаётся null. priceResolution.tokens показывает результат маршрута каждой запрошенной цены, включая причину отказа EMA/оракула. 5 RPC/с, 300 попыток.",
                 "produces": [
                     "application/json"
                 ],
@@ -1341,6 +1341,12 @@ const docTemplate = `{
                 "status": {
                     "type": "string"
                 },
+                "tokens": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/prices.Resolution"
+                    }
+                },
                 "tokensAvailable": {
                     "type": "integer"
                 },
@@ -1806,6 +1812,41 @@ const docTemplate = `{
                 },
                 "storage": {
                     "$ref": "#/definitions/dto.SwapStorageStats"
+                }
+            }
+        },
+        "prices.Resolution": {
+            "type": "object",
+            "properties": {
+                "blockNumber": {
+                    "type": "integer"
+                },
+                "contract": {
+                    "type": "string"
+                },
+                "elapsedMilliseconds": {
+                    "type": "integer"
+                },
+                "httpStatus": {
+                    "type": "integer"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "route": {
+                    "type": "string"
+                },
+                "rpcCode": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
                 }
             }
         },

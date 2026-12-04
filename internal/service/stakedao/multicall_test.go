@@ -549,7 +549,7 @@ func TestCrossPoolFailureStopsWorkersAndDoesNotRetryQuotaErrors(t *testing.T) {
 	}
 	result, err := s.GetPools(context.Background(), "ethereum")
 	var httpErr rpc.HTTPError
-	if result != nil || !errors.As(err, &httpErr) || httpErr.StatusCode != 402 || calls.Load() != 1 || !fixture.closed {
+	if result != nil || !errors.As(err, &httpErr) || httpErr.StatusCode != 402 || calls.Load() < 1 || calls.Load() > stakeDAOMulticallInFlight || !fixture.closed {
 		t.Fatalf("quota error retried/hidden or RPC left open: result=%+v err=%v calls=%d", result, err, calls.Load())
 	}
 }
@@ -557,12 +557,13 @@ func TestCrossPoolFailureStopsWorkersAndDoesNotRetryQuotaErrors(t *testing.T) {
 func TestCrossPoolCancellationJoinsDispatcherAndPoolWorkers(t *testing.T) {
 	s, fixture, _ := multiPoolFixture(t, 20)
 	started := make(chan struct{})
+	var startOnce sync.Once
 	var active atomic.Int32
 	s.dial = func(context.Context, string) (stakeDAORPC, error) {
 		return &contextPoolRPC{stakeDAORPC: fixture, call: func(ctx context.Context) ([]byte, error) {
 			active.Add(1)
 			defer active.Add(-1)
-			close(started)
+			startOnce.Do(func() { close(started) })
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}}, nil
@@ -588,4 +589,78 @@ func TestCrossPoolCancellationJoinsDispatcherAndPoolWorkers(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("pool workers/dispatcher did not exit")
 	}
+}
+
+func TestSnapshotDispatcherRunsFourBoundedBatchesConcurrently(t *testing.T) {
+	parsed := repositoryMulticallABI(t)
+	getter, _ := abi.JSON(strings.NewReader(rewardVaultERC4626ABI))
+	started, release := make(chan struct{}, 10), make(chan struct{})
+	var active, peak, attempts atomic.Int32
+	client := &contextPoolRPC{call: func(ctx context.Context) ([]byte, error) { return nil, ctx.Err() }}
+	// Inspect each actual Multicall while blocking its response, so a sequential
+	// dispatcher cannot pass merely because its RPC implementation is fast.
+	rpcClient := &parallelBatchProbe{stakeDAORPC: client, call: func(ctx context.Context, msg ethereum.CallMsg, block *big.Int) ([]byte, error) {
+		attempts.Add(1)
+		n := active.Add(1)
+		defer active.Add(-1)
+		for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {
+		}
+		calls := decodeMulticall(t, parsed, msg, block)
+		if len(calls) > stakeDAOMulticallBatchSize {
+			t.Error("oversized batch")
+		}
+		started <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		outputs := make([]multicallOutput, len(calls))
+		for i, call := range calls {
+			raw, _ := getter.Methods["totalAssets"].Outputs.Pack(call.Target.Big())
+			outputs[i] = multicallOutput{Success: true, ReturnData: raw}
+		}
+		return parsed.Methods["aggregate3"].Outputs.Pack(outputs)
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	batcher := newSnapshotBatcher(ctx, rpcClient, big.NewInt(4500))
+	defer batcher.close()
+	var reads []snapshotRead
+	for i := 1; i <= stakeDAOMulticallBatchSize*5; i++ {
+		reads = append(reads, readContract(common.BigToAddress(big.NewInt(int64(i))), rewardVaultERC4626ABI, "totalAssets"))
+	}
+	done := make(chan []snapshotResult, 1)
+	go func() { done <- batcher.read(ctx, big.NewInt(4500), reads) }()
+	for range stakeDAOMulticallInFlight {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal("Multicall batches stayed sequential")
+		}
+	}
+	if attempts.Load() != 4 {
+		t.Fatalf("unbounded dispatch: %d", attempts.Load())
+	}
+	close(release)
+	results := <-done
+	for i, result := range results {
+		value, err := result.unsigned()
+		if err != nil || value.Int64() != int64(i+1) {
+			t.Fatalf("reordered/corrupt result %d: %v %v", i, value, err)
+		}
+	}
+	batcher.close()
+	if active.Load() != 0 || peak.Load() != 4 {
+		t.Fatalf("leaked/unbounded batches: active=%d peak=%d", active.Load(), peak.Load())
+	}
+}
+
+type parallelBatchProbe struct {
+	stakeDAORPC
+	call func(context.Context, ethereum.CallMsg, *big.Int) ([]byte, error)
+}
+
+func (p *parallelBatchProbe) CallContract(ctx context.Context, msg ethereum.CallMsg, block *big.Int) ([]byte, error) {
+	return p.call(ctx, msg, block)
 }

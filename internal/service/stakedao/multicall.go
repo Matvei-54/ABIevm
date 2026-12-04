@@ -21,6 +21,7 @@ var stakeDAOMulticallAddress = common.HexToAddress("0xcA11bde05977b3631167028862
 const stakeDAOMulticallABI = `[{"type":"function","name":"aggregate3","stateMutability":"payable","inputs":[{"name":"calls","type":"tuple[]","components":[{"name":"target","type":"address"},{"name":"allowFailure","type":"bool"},{"name":"callData","type":"bytes"}]}],"outputs":[{"name":"returnData","type":"tuple[]","components":[{"name":"success","type":"bool"},{"name":"returnData","type":"bytes"}]}]}]`
 
 const stakeDAOMulticallBatchSize = 24
+const stakeDAOMulticallInFlight = 4
 
 type multicallInput struct {
 	Target       common.Address
@@ -171,7 +172,7 @@ type snapshotFuture struct {
 }
 
 // A request-local scheduler for caller-independent getters at exactly one block.
-// Only its dispatcher touches the RPC client: pool workers share batches and
+// Its dispatcher bounds concurrent RPC batches: pool workers share batches and
 // in-flight reads, not mutable decoded ABI values. Nothing survives the request.
 type snapshotBatcher struct {
 	ctx     context.Context
@@ -291,6 +292,9 @@ func (b *snapshotBatcher) read(ctx context.Context, block *big.Int, reads []snap
 
 func (b *snapshotBatcher) run() {
 	defer close(b.done)
+	var active sync.WaitGroup
+	defer active.Wait()
+	slots := make(chan struct{}, stakeDAOMulticallInFlight)
 	for {
 		var first *snapshotFuture
 		select {
@@ -322,21 +326,36 @@ func (b *snapshotBatcher) run() {
 		for i, future := range pending {
 			calls[i] = future.call
 		}
-		out, err := executeMulticall(b.ctx, b.client, b.block, calls)
-		if err != nil {
-			b.mu.Lock()
-			b.failure = err
-			b.mu.Unlock()
-			b.cancel()
+		select {
+		case slots <- struct{}{}:
+		case <-b.ctx.Done():
 			return
 		}
-		for i, future := range pending {
-			if out[i].Success {
-				future.raw = out[i].ReturnData
-			} else {
-				future.err = errors.New("contract getter reverted in Multicall")
-			}
-			close(future.done)
+		if b.ctx.Err() != nil {
+			return
 		}
+		active.Add(1)
+		go func(pending []*snapshotFuture, calls []multicallInput) {
+			defer active.Done()
+			defer func() { <-slots }()
+			out, err := executeMulticall(b.ctx, b.client, b.block, calls)
+			if err != nil {
+				b.mu.Lock()
+				if b.failure == nil {
+					b.failure = err
+				}
+				b.mu.Unlock()
+				b.cancel()
+				return
+			}
+			for i, future := range pending {
+				if out[i].Success {
+					future.raw = out[i].ReturnData
+				} else {
+					future.err = errors.New("contract getter reverted in Multicall")
+				}
+				close(future.done)
+			}
+		}(pending, calls)
 	}
 }

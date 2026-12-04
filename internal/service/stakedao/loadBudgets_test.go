@@ -70,3 +70,26 @@ func TestPriceStageDoesNotHideCallerCancellation(t *testing.T) {
 		t.Fatal("canceled parent presented as partial success", err)
 	}
 }
+
+type observedCutoffPrices struct{ slowPartialPrices }
+
+func (p *observedCutoffPrices) EnsurePricesAt(ctx context.Context, _ int64, tokens []common.Address, snapshot prices.Snapshot) error {
+	snapshot.Observe(prices.Resolution{Token: tokens[0], BlockNumber: snapshot.Block, Route: prices.PriceRoute(tokens[0]), Status: "started"})
+	<-ctx.Done()
+	return ctx.Err()
+}
+func TestPriceReportSeparatesUnstartedAndInterruptedRoots(t *testing.T) {
+	provider := &observedCutoffPrices{}
+	service := &StakeDAOService{chainID: 1, prices: provider}
+	first, second := common.HexToAddress("0x11"), common.HexToAddress("0x22")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute+30*time.Millisecond)
+	defer cancel()
+	report, err := service.resolvePoolPrices(ctx, 123, []common.Address{first, second}, 1, true)
+	if err != nil || report == nil || len(report.Tokens) != 2 {
+		t.Fatalf("missing report: %+v %v", report, err)
+	}
+	a, b := report.Tokens[0], report.Tokens[1]
+	if a.Token != first || a.Status != "interrupted" || a.Reason != "deadline_exceeded" || b.Token != second || b.Status != "not_started" || b.Reason != "budget_exceeded_before_start" {
+		t.Fatalf("budget hid execution evidence: %+v", report.Tokens)
+	}
+}

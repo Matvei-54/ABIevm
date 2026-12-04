@@ -156,6 +156,8 @@ func (s *TokenPriceService) ensurePrices(ctx context.Context, chainID int64, tok
 				return err
 			}
 			missing = append(missing, token)
+		} else if snapshot != nil && snapshot.Observe != nil {
+			snapshot.Observe(Resolution{Token: token, BlockNumber: snapshot.Block, Route: PriceRoute(token), Status: "cache_hit"})
 		}
 	}
 	if len(missing) == 0 {

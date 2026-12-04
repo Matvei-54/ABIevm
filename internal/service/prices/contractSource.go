@@ -31,6 +31,7 @@ type Snapshot struct {
 	// Workers is opt-in token concurrency (0/1 is sequential, maximum 8).
 	// Callers must remain safe for concurrent direct eth_call requests.
 	Workers int
+	Observe func(Resolution)
 }
 
 // ErrPriceRPCUnavailable distinguishes provider failures from a token without a price.
@@ -158,7 +159,10 @@ func (s *ContractSource) FetchAt(ctx context.Context, chainID int64, tokens []co
 				if ctx.Err() != nil {
 					return
 				}
-				q, err := r.price(tokens[index], 0)
+				if snapshot.Observe != nil {
+					snapshot.Observe(Resolution{Token: tokens[index], BlockNumber: snapshot.Block, Route: PriceRoute(tokens[index]), Status: "started"})
+				}
+				q, err := r.resolveObserved(tokens[index])
 				results <- tokenResult{index: index, quote: q, err: err}
 			}
 		}()
@@ -258,15 +262,21 @@ func (c *contractCallCache) CallContract(ctx context.Context, call ethereum.Call
 }
 
 type contractResolver struct {
-	source   *ContractSource
-	ctx      context.Context
-	snapshot Snapshot
-	memo     map[common.Address]Quote
-	visiting map[common.Address]bool
-	decimals map[common.Address]uint8
+	source       *ContractSource
+	ctx          context.Context
+	snapshot     Snapshot
+	memo         map[common.Address]Quote
+	visiting     map[common.Address]bool
+	decimals     map[common.Address]uint8
+	lastContract common.Address
+	lastMethod   string
 }
 
 func (r *contractResolver) call(target common.Address, method string, args ...interface{}) ([]interface{}, error) {
+	r.lastContract, r.lastMethod = target, method
+	if parsed, ok := r.source.methods.Methods[method]; ok {
+		r.lastMethod = parsed.RawName
+	}
 	data, err := r.source.methods.Pack(method, args...)
 	if err != nil {
 		return nil, err
@@ -346,7 +356,7 @@ func (r *contractResolver) price(token common.Address, depth int) (Quote, error)
 		}
 	}
 	if err != nil {
-		return Quote{}, err
+		return Quote{}, &resolutionFailure{info: safeResolutionFailure(err, r.lastContract, r.lastMethod), cause: err}
 	}
 	if !q.USD.IsPositive() {
 		return Quote{}, ErrPriceUnavailable
@@ -399,7 +409,7 @@ func (r *contractResolver) chainlinkQuote(feed common.Address) (Quote, error) {
 	// policy for the feeds used here. Cache lifetime never extends this deadline.
 	const maxAge = uint64((25 * time.Hour) / time.Second)
 	if round.Sign() <= 0 || answer.Sign() <= 0 || answered.Cmp(round) < 0 || !updated.IsUint64() || updated.Sign() <= 0 || started.Sign() <= 0 || started.Cmp(updated) > 0 || updated.Uint64() > r.snapshot.Timestamp || r.snapshot.Timestamp-updated.Uint64() >= maxAge {
-		return Quote{}, errors.New("invalid or stale Chainlink round")
+		return Quote{}, validationFailure("chainlink_round_invalid_or_stale")
 	}
 	return Quote{USD: decimal.NewFromBigInt(answer, -int32(d)), UpdatedAt: time.Unix(int64(r.snapshot.Timestamp), 0), ValidUntil: time.Unix(int64(updated.Uint64()+maxAge), 0), Source: "chainlink_usd", SourceContract: feed, BlockNumber: r.snapshot.Block}, nil
 }

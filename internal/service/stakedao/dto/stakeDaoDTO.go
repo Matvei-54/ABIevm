@@ -3,6 +3,8 @@ package dto
 import (
 	"time"
 
+	"ABIevm/internal/service/prices"
+
 	"github.com/ethereum/go-ethereum/common"
 )
 
@@ -241,10 +243,11 @@ func (r *StakeDAOPoolsResponse) Summary() StakeDAOPoolsSummaryResponse {
 }
 
 type StakeDAOPriceResolution struct {
-	Status              string  `json:"status"`
-	Reason              string  `json:"reason,omitempty"`
-	Requested           int     `json:"tokensRequested"`
-	Available           int     `json:"tokensAvailable"`
-	BudgetSeconds       float64 `json:"budgetSeconds"`
-	ElapsedMilliseconds int64   `json:"elapsedMilliseconds"`
+	Tokens              []prices.Resolution `json:"tokens,omitempty"`
+	Status              string              `json:"status"`
+	Reason              string              `json:"reason,omitempty"`
+	Requested           int                 `json:"tokensRequested"`
+	Available           int                 `json:"tokensAvailable"`
+	BudgetSeconds       float64             `json:"budgetSeconds"`
+	ElapsedMilliseconds int64               `json:"elapsedMilliseconds"`
 }

@@ -135,6 +135,8 @@ func (f *fixtureRPC) FilterLogs(_ context.Context, query ethereum.FilterQuery) (
 }
 func (f *fixtureRPC) Close() { f.closed = true }
 func (f *fixtureRPC) CallContract(_ context.Context, call ethereum.CallMsg, block *big.Int) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.feeHistory {
 		f.feeBlock = block.Uint64()
 		if f.feeScenario == "archive" && f.feeBlock < f.latest {
