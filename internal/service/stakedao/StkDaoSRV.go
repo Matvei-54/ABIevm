@@ -83,6 +83,9 @@ func NewStakeDAOService(priceService prices.Provider) *StakeDAOService {
 			configErr = errors.New("STAKEDAO_CONTROLLER_DEPLOYMENT_BLOCK must be a positive decimal block number")
 		}
 	}
+	if priceService != nil {
+		priceService = newStakeDAOPrices(priceService)
+	}
 	return &StakeDAOService{
 		prices:    priceService,
 		trading:   newTradingHistoryService(),
@@ -102,6 +105,9 @@ func NewStakeDAOServiceWithRegistry(priceService prices.Provider, store Registry
 	s := NewStakeDAOService(priceService)
 	if store != nil {
 		s.registry = NewRegistryService(store)
+		if estimates, ok := store.(FeeEstimateStore); ok {
+			s.trading.estimates = estimates
+		}
 	}
 	return s
 }

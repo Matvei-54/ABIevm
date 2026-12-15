@@ -93,3 +93,17 @@ func TestPriceReportSeparatesUnstartedAndInterruptedRoots(t *testing.T) {
 		t.Fatalf("budget hid execution evidence: %+v", report.Tokens)
 	}
 }
+
+type expiredObservedPrice struct{ slowPartialPrices }
+
+func (p *expiredObservedPrice) EnsurePricesAt(_ context.Context, _ int64, tokens []common.Address, snapshot prices.Snapshot) error {
+	snapshot.Observe(prices.Resolution{Token: tokens[0], BlockNumber: snapshot.Block, Status: "available"})
+	return nil
+}
+func TestPriceReportDoesNotAdvertiseExpiredCompletedQuote(t *testing.T) {
+	service := &StakeDAOService{chainID: 1, prices: &expiredObservedPrice{}}
+	report, err := service.resolvePoolPrices(context.Background(), 123, []common.Address{common.HexToAddress("0x11")}, 1, true)
+	if err != nil || report.Available != 0 || len(report.Tokens) != 1 || report.Tokens[0].Status != "unavailable" || report.Tokens[0].Reason != "quote_expired_or_missing" {
+		t.Fatalf("expired quote advertised as available: %+v %v", report, err)
+	}
+}

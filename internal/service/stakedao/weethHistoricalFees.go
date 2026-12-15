@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/big"
 	"sort"
+	"time"
 
 	dto "ABIevm/internal/service/stakedao/dto"
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -303,8 +304,9 @@ type weETHObservationKey struct {
 }
 
 // Store immutable JSON so separate request DTOs cannot mutate a cached report.
-// Only completed estimates enter this bounded, process-local cache; swaps still
-// use the existing Postgres stream. This is not a cache of a current APR/APY.
+// Only completed estimates enter this bounded, process-local cache. An optional
+// FeeEstimateStore also persists complete results; raw swaps use their own stream.
+// This is not a cache of a current APR/APY.
 func (s *StakeDAOService) saveWeETHTradingEstimate(result *dto.WeETHHistoricalFeeEstimate) {
 	if s.trading == nil || result == nil || result.Status != "estimate_available" || result.EstimatedAPR == nil || result.EstimatedAPY == nil || result.ObservedReturnPercent == nil || result.EstimatedLPFeesETH == nil || result.EndBlock <= result.StartBlock || result.EndTimestamp <= result.StartTimestamp || result.EndBlockHash == (common.Hash{}) || (result.WindowDays != 1 && result.WindowDays != 7 && result.WindowDays != 30) {
 		return
@@ -351,6 +353,31 @@ func (s *StakeDAOService) addCachedWeETHTradingEstimate(ctx context.Context, asO
 		}
 	}
 	s.trading.mu.Unlock()
+	if s.trading.estimates != nil {
+		readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		record, err := s.trading.estimates.LatestFeeEstimate(readCtx, 1, weETHFeePool, weETHFeeGauge, asOf.Number.Uint64(), asOf.Time)
+		cancel()
+		if err != nil && selected == nil {
+			reason := "fee_estimate_storage_unavailable"
+			if errors.Is(err, ErrFeeEstimateSchema) {
+				reason = ErrFeeEstimateSchema.Error()
+			}
+			pool.Yield.Trading.Reasons = []string{reason}
+			return
+		}
+		if err == nil && record != nil {
+			if record.Validate() != nil || record.Estimate.EndBlock > asOf.Number.Uint64() || record.Estimate.EndTimestamp > asOf.Time {
+				if selected == nil {
+					pool.Yield.Trading.Reasons = []string{"fee_estimate_cached_result_invalid"}
+					return
+				}
+			} else if selected == nil || record.Estimate.EndBlock > selected.EndBlock || record.Estimate.EndBlock == selected.EndBlock && record.Estimate.WindowDays >= selected.WindowDays {
+				copy := record.Estimate
+				copy.Storage = &dto.FeeEstimateStorage{Backend: "postgres", Status: "loaded"}
+				selected = &copy
+			}
+		}
+	}
 	if selected == nil {
 		return
 	}
@@ -359,6 +386,7 @@ func (s *StakeDAOService) addCachedWeETHTradingEstimate(ctx context.Context, asO
 		pool.Yield.Trading.Reasons = []string{"historical_fee_observation_block_unavailable_or_changed"}
 		return
 	}
+	s.saveWeETHTradingEstimate(selected)
 	pool.Yield.Trading.Estimate = selected
 	pool.Yield.Trading.Status = "historical_estimate_available"
 	pool.Yield.Trading.WindowDays = &selected.WindowDays

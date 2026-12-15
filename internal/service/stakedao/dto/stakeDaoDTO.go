@@ -245,6 +245,7 @@ func (r *StakeDAOPoolsResponse) Summary() StakeDAOPoolsSummaryResponse {
 }
 
 type StakeDAOPriceResolution struct {
+	APIPrices           []APIPriceCheck     `json:"apiPrices,omitempty"`
 	Tokens              []prices.Resolution `json:"tokens,omitempty"`
 	Status              string              `json:"status"`
 	Reason              string              `json:"reason,omitempty"`
@@ -264,4 +265,15 @@ type StakeDAOPoolReads struct {
 	AverageBatchSize    float64 `json:"averageBatchSize"`
 	PeakInFlight        int     `json:"peakInFlight"`
 	ElapsedMilliseconds int64   `json:"elapsedMilliseconds"`
+}
+
+// Original API timestamps are retained even for rejected stale responses.
+type APIPriceCheck struct {
+	ValidUntil *time.Time     `json:"validUntil,omitempty"`
+	Token      common.Address `json:"token" swaggertype:"string"`
+	Source     string         `json:"source"`
+	Status     string         `json:"status"`
+	Reason     string         `json:"reason,omitempty"`
+	USD        *string        `json:"usd,omitempty"`
+	UpdatedAt  *time.Time     `json:"updatedAt,omitempty"`
 }

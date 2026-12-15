@@ -422,6 +422,7 @@ func (s *StakeDAOService) addWeETHFeeEstimate(ctx context.Context, end *types.He
 	total := fees.String()
 	d.EstimatedLPFeesETH = &total
 	d.Swaps, d.EstimatedAPR, d.Status = &count, &value, "estimate_available"
+	s.persistWeETHTradingEstimate(ctx, d.Historical)
 	s.saveWeETHTradingEstimate(d.Historical)
 	if pool.Yield != nil && d.Historical.Status == "estimate_available" {
 		pool.Yield.Trading.Status = "estimate_available"

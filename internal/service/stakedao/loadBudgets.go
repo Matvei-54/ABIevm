@@ -71,6 +71,11 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 	tokens = uniqueTokens
 	report.Requested = len(tokens)
 	var observationMu sync.Mutex
+	priceCtx = context.WithValue(priceCtx, stakeDAOPriceEvidenceKey{}, func(check dto.APIPriceCheck) {
+		observationMu.Lock()
+		defer observationMu.Unlock()
+		report.APIPrices = append(report.APIPrices, check)
+	})
 	observe := func(info prices.Resolution) {
 		observationMu.Lock()
 		defer observationMu.Unlock()
@@ -104,6 +109,17 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 	}
 	if report != nil {
 		report.ElapsedMilliseconds = time.Since(started).Milliseconds()
+		if provider, ok := s.prices.(*stakeDAOPrices); ok {
+			seen := make(map[common.Address]bool)
+			for _, check := range report.APIPrices {
+				seen[check.Token] = true
+			}
+			for _, check := range provider.cachedAPIPrices(ctx, s.chainID) {
+				if !seen[check.Token] {
+					report.APIPrices = append(report.APIPrices, check)
+				}
+			}
+		}
 		for _, token := range tokens {
 			if _, err := s.prices.GetTokenPrice(ctx, token, s.chainID); err == nil {
 				report.Available++
@@ -112,6 +128,12 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 					info.Status, info.Reason = "available", ""
 				}
 				observations[token] = info
+			} else {
+				info := observations[token]
+				if info.Status == "available" || info.Status == "cache_hit" {
+					info.Status, info.Reason = "unavailable", "quote_expired_or_missing"
+					observations[token] = info
+				}
 			}
 		}
 		for _, token := range tokens {

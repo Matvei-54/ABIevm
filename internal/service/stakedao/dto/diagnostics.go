@@ -47,6 +47,7 @@ type WeETHFeeEstimate struct {
 // A sampled historical estimate, not a reconstruction of actual per-operation
 // fees. Its APY is hypothetical annualized compounding of the observed fee return.
 type WeETHHistoricalFeeEstimate struct {
+	Storage               *FeeEstimateStorage    `json:"storage,omitempty"`
 	Liquidity             *WeETHLiquidityHistory `json:"liquidity,omitempty"`
 	Status                string                 `json:"status"`
 	Model                 string                 `json:"model"`
@@ -242,4 +243,11 @@ type PriceDiagnostic struct {
 	UpdatedAt      time.Time        `json:"updatedAt"`
 	ValidUntil     time.Time        `json:"validUntil"`
 	Components     []common.Address `json:"components,omitempty" swaggertype:"array,string"`
+}
+
+// Storage metadata does not change the estimate or promote it to confirmed APY.
+type FeeEstimateStorage struct {
+	Backend string `json:"backend"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
 }

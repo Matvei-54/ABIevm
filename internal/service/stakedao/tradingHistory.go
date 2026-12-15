@@ -36,6 +36,7 @@ type feeSnapshotKey struct {
 // Shared bounded cache of immutable, hash-keyed reads only. No API, database or
 // current-price cache participates. Boundary headers are always resolved anew.
 type TradingHistoryService struct {
+	estimates           FeeEstimateStore
 	mu                  sync.Mutex
 	snapshots           map[feeSnapshotKey]feeSnapshot
 	order               []feeSnapshotKey
