@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"strconv"
+	"time"
 
 	"ABIevm/internal/service/prices"
 	dto "ABIevm/internal/service/stakedao/dto"
@@ -47,11 +48,17 @@ func (s *StakeDAOService) valuationPrice(ctx context.Context, pool *dto.StakeDAO
 }
 
 func priceDiagnostic(token common.Address, quote prices.Quote) dto.PriceDiagnostic {
-	return dto.PriceDiagnostic{
+	result := dto.PriceDiagnostic{
 		Token: token, USD: quote.USD.String(), Source: quote.Source,
 		SourceContract: quote.SourceContract, BlockNumber: quote.BlockNumber,
 		UpdatedAt: quote.UpdatedAt, ValidUntil: quote.ValidUntil, Components: quote.Components,
 	}
+	if quote.Source == stakeDAOAPISource && stakeDAOAPIAddress(token) {
+		check := dto.APIPriceCheck{UpdatedAt: &quote.UpdatedAt, ValidUntil: &quote.ValidUntil}
+		annotateAPIFreshness(&check, time.Now())
+		result.AgeSeconds, result.FreshnessStatus, result.MaxAgeSeconds = check.AgeSeconds, check.FreshnessStatus, check.MaxAgeSeconds
+	}
+	return result
 }
 
 func (s *StakeDAOService) addPoolDiagnostics(ctx context.Context, block *big.Int, pool *dto.StakeDAOPool) {

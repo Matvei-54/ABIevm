@@ -1,5 +1,7 @@
 Актуальная доработка цен OUSD/VUSD/alUSD/USD3 и сохранения готовых оценок weETH:
 [API_PRICES_AND_SAVED_ESTIMATES_RU.md](API_PRICES_AND_SAVED_ESTIMATES_RU.md).
+Проверяемый предел API для этих четырёх токенов — 60 минут:
+[API_FRESHNESS_RU.md](API_FRESHNESS_RU.md).
 В обычных запросах этих четырёх токенов теперь доступен DeFiLlama-адаптер;
 строгие исторические запросы сохраняют контрактные источники.
 

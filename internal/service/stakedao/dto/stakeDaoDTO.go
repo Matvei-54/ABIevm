@@ -269,11 +269,14 @@ type StakeDAOPoolReads struct {
 
 // Original API timestamps are retained even for rejected stale responses.
 type APIPriceCheck struct {
-	ValidUntil *time.Time     `json:"validUntil,omitempty"`
-	Token      common.Address `json:"token" swaggertype:"string"`
-	Source     string         `json:"source"`
-	Status     string         `json:"status"`
-	Reason     string         `json:"reason,omitempty"`
-	USD        *string        `json:"usd,omitempty"`
-	UpdatedAt  *time.Time     `json:"updatedAt,omitempty"`
+	AgeSeconds      *int64         `json:"ageSeconds,omitempty"`
+	FreshnessStatus string         `json:"freshnessStatus"`
+	MaxAgeSeconds   int64          `json:"maxAgeSeconds"`
+	ValidUntil      *time.Time     `json:"validUntil,omitempty"`
+	Token           common.Address `json:"token" swaggertype:"string"`
+	Source          string         `json:"source"`
+	Status          string         `json:"status"`
+	Reason          string         `json:"reason,omitempty"`
+	USD             *string        `json:"usd,omitempty"`
+	UpdatedAt       *time.Time     `json:"updatedAt,omitempty"`
 }

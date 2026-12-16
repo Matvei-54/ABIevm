@@ -11,24 +11,14 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Only these reviewed base-token identities use HTTP. Curve pool models and
-// all other onchain routes are unchanged. Strict snapshots bypass this adapter.
-var stakeDAOAPIBaseTokens = []common.Address{
-	common.HexToAddress("0x2a8e1e676ec238d8a992307b495b45b3feaa5e86"), // OUSD
-	common.HexToAddress("0xca83dde9c22254f58e771be5e157773212acbac3"), // VUSD
-	common.HexToAddress("0xbc6da0fe9ad5f3b0d58160288917aa56653660e9"), // alUSD
-	common.HexToAddress("0x0d86883faf4ffd7aeb116390af37746f45b6f378"), // USD3
-}
-
-const stakeDAOPriceMaxAge = 15 * time.Minute
-
 type stakeDAOPriceEvidenceKey struct{}
 type stakeDAOAPICycleKey struct{}
 type stakeDAOAPIFetchKey struct{}
 type stakeDAOAPICycle struct {
-	once    sync.Once
-	ctx     context.Context
-	chainID int64
+	once     sync.Once
+	ctx      context.Context
+	chainID  int64
+	snapshot prices.Snapshot
 }
 
 // PriceCache stores Quote, not the timestamp-free floats used by legacy Curve.
@@ -43,12 +33,9 @@ type stakeDAOPrices struct {
 
 func newStakeDAOPrices(base prices.Provider) *stakeDAOPrices {
 	p := &stakeDAOPrices{base: base, PriceCache: prices.NewMemoryStore(), api: prices.NewLlamaSource(nil), now: time.Now}
-	p.contracts = prices.NewTokenPriceService(p, stakeDAOContractPriceSource{prices.NewContractSource(p)})
+	engineQuotes := stakeDAOEngineQuotes{prices: p}
+	p.contracts = prices.NewTokenPriceService(engineQuotes, stakeDAOContractPriceSource{prices.NewContractSource(engineQuotes)})
 	return p
-}
-func validStakeDAOQuote(q prices.Quote, now time.Time) bool {
-	age := now.Sub(q.UpdatedAt)
-	return q.USD.IsPositive() && !q.UpdatedAt.IsZero() && age >= -time.Minute && age <= stakeDAOPriceMaxAge && (q.ValidUntil.IsZero() || now.Before(q.ValidUntil))
 }
 func (p *stakeDAOPrices) cached(ctx context.Context, key prices.TokenKey) (prices.Quote, bool, error) {
 	if err := ctx.Err(); err != nil {
@@ -56,7 +43,7 @@ func (p *stakeDAOPrices) cached(ctx context.Context, key prices.TokenKey) (price
 	}
 	if provider, ok := p.base.(quoteProvider); ok {
 		q, err := provider.GetTokenQuote(ctx, key.Address, key.ChainID)
-		if err == nil && validStakeDAOQuote(q, p.now()) {
+		if err == nil && validStakeDAOQuoteFor(key, q, p.now()) {
 			return q, true, nil
 		}
 	}
@@ -64,7 +51,7 @@ func (p *stakeDAOPrices) cached(ctx context.Context, key prices.TokenKey) (price
 	if err != nil {
 		return q, false, err
 	}
-	return q, found && validStakeDAOQuote(q, p.now()), nil
+	return q, found && validStakeDAOQuoteFor(key, q, p.now()), nil
 }
 func (p *stakeDAOPrices) Get(ctx context.Context, key prices.TokenKey) (prices.Quote, bool, error) {
 	q, found, err := p.cached(ctx, key)
@@ -85,7 +72,7 @@ func (p *stakeDAOPrices) Get(ctx context.Context, key prices.TokenKey) (prices.Q
 	return q, false, nil
 }
 func (p *stakeDAOPrices) Set(ctx context.Context, key prices.TokenKey, q prices.Quote) error {
-	if !validStakeDAOQuote(q, p.now()) {
+	if !validStakeDAOQuoteFor(key, q, p.now()) {
 		return prices.ErrPriceUnavailable
 	}
 	return p.PriceCache.Set(ctx, key, q)
@@ -111,7 +98,7 @@ func (p *stakeDAOPrices) EnsurePrices(ctx context.Context, chainID int64, tokens
 	return p.base.EnsurePrices(ctx, chainID, tokens)
 }
 func (p *stakeDAOPrices) EnsurePricesAt(ctx context.Context, chainID int64, tokens []common.Address, snapshot prices.Snapshot) error {
-	cycle := &stakeDAOAPICycle{ctx: ctx, chainID: chainID}
+	cycle := &stakeDAOAPICycle{ctx: ctx, chainID: chainID, snapshot: snapshot}
 	return p.contracts.EnsurePricesAt(context.WithValue(ctx, stakeDAOAPICycleKey{}, cycle), chainID, tokens, snapshot)
 }
 func (p *stakeDAOPrices) fetchBasePrices(ctx context.Context, chainID int64) {
@@ -131,16 +118,16 @@ func (p *stakeDAOPrices) fetchBasePrices(ctx context.Context, chainID int64) {
 		if found {
 			updated := q.UpdatedAt
 			check.UpdatedAt = &updated
-			validUntil := updated.Add(stakeDAOPriceMaxAge)
+			validUntil := updated.Add(stakeDAOAPIMaxAge)
 			check.ValidUntil = &validUntil
 			value := q.USD.String()
 			check.USD = &value
-			if validStakeDAOQuote(q, p.now()) {
-				q.Source = "defillama_current"
+			q.Source = stakeDAOAPISource
+			q.ValidUntil = q.UpdatedAt.Add(stakeDAOAPIMaxAge)
+			if validStakeDAOQuoteFor(prices.TokenKey{ChainID: chainID, Address: token}, q, p.now()) {
 				q.SourceContract = common.Address{}
 				q.BlockNumber = 0
 				q.Components = nil
-				q.ValidUntil = q.UpdatedAt.Add(stakeDAOPriceMaxAge)
 				if err := p.PriceCache.Set(ctx, prices.TokenKey{ChainID: chainID, Address: token}, q); err == nil {
 					check.Status, check.Reason = "available", ""
 				}
@@ -150,6 +137,7 @@ func (p *stakeDAOPrices) fetchBasePrices(ctx context.Context, chainID int64) {
 		} else if fetchErr != nil {
 			check.Reason = "api_unavailable"
 		}
+		annotateAPIFreshness(&check, p.now())
 		if sink, ok := ctx.Value(stakeDAOPriceEvidenceKey{}).(func(dto.APIPriceCheck)); ok {
 			sink(check)
 		}
@@ -171,7 +159,9 @@ func (p *stakeDAOPrices) cachedAPIPrices(ctx context.Context, chainID int64) []d
 		q, err := p.GetTokenQuote(ctx, token, chainID)
 		if err == nil && q.Source == "defillama_current" {
 			usd, updated, validUntil := q.USD.String(), q.UpdatedAt, q.ValidUntil
-			checks = append(checks, dto.APIPriceCheck{Token: token, Source: q.Source, Status: "cache_hit", USD: &usd, UpdatedAt: &updated, ValidUntil: &validUntil})
+			check := dto.APIPriceCheck{Token: token, Source: q.Source, Status: "cache_hit", USD: &usd, UpdatedAt: &updated, ValidUntil: &validUntil}
+			annotateAPIFreshness(&check, p.now())
+			checks = append(checks, check)
 		}
 	}
 	return checks

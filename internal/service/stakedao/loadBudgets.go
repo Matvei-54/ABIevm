@@ -110,6 +110,13 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 	if report != nil {
 		report.ElapsedMilliseconds = time.Since(started).Milliseconds()
 		if provider, ok := s.prices.(*stakeDAOPrices); ok {
+			for i := range report.APIPrices {
+				check := &report.APIPrices[i]
+				annotateAPIFreshness(check, provider.now())
+				if (check.Status == "available" || check.Status == "cache_hit") && (check.FreshnessStatus == "expired" || check.FreshnessStatus == "invalid") {
+					check.Status, check.Reason = "unavailable", "api_quote_expired_during_resolution"
+				}
+			}
 			seen := make(map[common.Address]bool)
 			for _, check := range report.APIPrices {
 				seen[check.Token] = true

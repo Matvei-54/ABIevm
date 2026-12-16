@@ -60,13 +60,13 @@ func TestStakeDAOPriceCacheUsesLlamaOnceAndPreservesOriginalTime(t *testing.T) {
 		}
 	}
 	q, err := p.GetTokenQuote(context.Background(), token, 1)
-	if err != nil || calls.Load() != 1 || !q.USD.Equal(decimal.RequireFromString("0.998")) || q.Source != "defillama_current" || q.UpdatedAt.Unix() != timestamp || q.ValidUntil.Unix() != timestamp+900 || q.BlockNumber != 0 {
+	if err != nil || calls.Load() != 1 || !q.USD.Equal(decimal.RequireFromString("0.998")) || q.Source != "defillama_current" || q.UpdatedAt.Unix() != timestamp || q.ValidUntil.Unix() != timestamp+3600 || q.BlockNumber != 0 {
 		t.Fatalf("price/provenance/freshness lost: %+v %v calls=%d", q, err, calls.Load())
 	}
 	if _, err := p.GetTokenPrice(context.Background(), common.Address{}, 1); err == nil {
 		t.Fatal("accepted unrequested zero address")
 	}
-	p.now = func() time.Time { return now.Add(12 * time.Minute) }
+	p.now = func() time.Time { return now.Add(57 * time.Minute) }
 	if _, err := p.GetTokenPrice(context.Background(), token, 1); !errors.Is(err, prices.ErrPriceUnavailable) {
 		t.Fatal("quote freshness was extended from fetch time")
 	}
@@ -165,7 +165,8 @@ func TestStakeDAOAPIStatusAppearsInPriceResolution(t *testing.T) {
 	}
 }
 
-func TestStakeDAOAPIBaseQuoteValuesCurveLPThroughExistingNAV(t *testing.T) {
+func newStakeDAOAPILPFixture(t *testing.T, age time.Duration) (*stakeDAOPrices, common.Address, prices.Snapshot) {
+	t.Helper()
 	now := time.Now().Truncate(time.Second)
 	ousd := stakeDAOAPIBaseTokens[0]
 	usdc := common.HexToAddress("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48")
@@ -174,7 +175,7 @@ func TestStakeDAOAPIBaseQuoteValuesCurveLPThroughExistingNAV(t *testing.T) {
 	_ = memory.Set(context.Background(), prices.TokenKey{ChainID: 1, Address: usdc}, prices.Quote{USD: decimal.NewFromInt(1), UpdatedAt: now.Add(-time.Minute), Source: "chainlink_usd"})
 	p := newStakeDAOPrices(prices.NewTokenPriceService(memory, nil))
 	p.api = prices.NewLlamaSource(&http.Client{Transport: stakeDAOTestTransport(func(*http.Request) (*http.Response, error) {
-		body, _ := json.Marshal(map[string]any{"coins": map[string]any{"ethereum:" + strings.ToLower(ousd.Hex()): map[string]any{"price": 0.98, "timestamp": now.Unix() - 60}}})
+		body, _ := json.Marshal(map[string]any{"coins": map[string]any{"ethereum:" + strings.ToLower(ousd.Hex()): map[string]any{"price": 0.98, "timestamp": now.Add(-age).Unix()}}})
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body))), Header: http.Header{}}, nil
 	})})
 	methods, err := abi.JSON(strings.NewReader(`[
@@ -232,9 +233,13 @@ func TestStakeDAOAPIBaseQuoteValuesCurveLPThroughExistingNAV(t *testing.T) {
 		}
 		return nil, errors.New("unexpected contract read")
 	})
-	err = p.EnsurePricesAt(context.Background(), 1, []common.Address{lp}, prices.Snapshot{Caller: caller, Block: 123, Timestamp: uint64(now.Unix())})
+	return p, lp, prices.Snapshot{Caller: caller, Block: 123, Timestamp: uint64(now.Unix())}
+}
+func TestStakeDAOAPIBaseQuoteValuesCurveLPThroughExistingNAV(t *testing.T) {
+	p, lp, snapshot := newStakeDAOAPILPFixture(t, time.Minute)
+	err := p.EnsurePricesAt(context.Background(), 1, []common.Address{lp}, snapshot)
 	q, quoteErr := p.GetTokenQuote(context.Background(), lp, 1)
-	if err != nil || quoteErr != nil || !q.USD.Equal(decimal.RequireFromString("0.99")) || q.BlockNumber != 123 || q.Source != "curve_stableswap_ng_nav" || len(q.Components) != 2 || q.ValidUntil.After(now.Add(14*time.Minute)) {
+	if err != nil || quoteErr != nil || !q.USD.Equal(decimal.RequireFromString("0.99")) || q.BlockNumber != 123 || q.Source != "curve_stableswap_ng_nav" || len(q.Components) != 2 || q.ValidUntil.After(time.Unix(int64(snapshot.Timestamp), 0).Add(14*time.Minute)) {
 		t.Fatalf("API component not used by LP NAV: %+v %v %v", q, err, quoteErr)
 	}
 }
@@ -255,7 +260,7 @@ func TestStakeDAOAPIUnavailableOrStaleUsesContractFallback(t *testing.T) {
 			body := "{}"
 			if stale {
 				status = 200
-				raw, _ := json.Marshal(map[string]any{"coins": map[string]any{"ethereum:" + strings.ToLower(token.Hex()): map[string]any{"price": 0.01, "timestamp": now.Unix() - 3600}}})
+				raw, _ := json.Marshal(map[string]any{"coins": map[string]any{"ethereum:" + strings.ToLower(token.Hex()): map[string]any{"price": 0.01, "timestamp": now.Unix() - 3601}}})
 				body = string(raw)
 			}
 			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil

@@ -33,8 +33,10 @@ HTTP не запускают. За пределами четырёх адрес�
 компонентов. Поддержка Curve metapool не добавлялась.
 
 Проверяются точный ключ ethereum:address в ответе, положительная цена и timestamp.
-Максимальный возраст — 15 минут; допустимое опережение часов — до одной минуты.
-ValidUntil = исходный UpdatedAt + 15 минут. Нулевые, отсутствующие, устаревшие,
+Для этих четырёх API-котировок максимальный возраст — 60 минут; допустимое
+опережение часов — до одной минуты. До 15 минут включительно — fresh,
+после 15 и до 60 минут — delayed; в 60 минут котировка уже истекает.
+ValidUntil = исходный UpdatedAt + 60 минут. Нулевые, отсутствующие, устаревшие,
 неверно адресованные и неподходящие по времени котировки не заменяются на $1.
 HTTP-ошибка не превращается в цену: далее может сработать прежний контрактный путь.
 
@@ -44,8 +46,12 @@ source для API — defillama_current, BlockNumber=0: HTTP-котировка 
 
 priceResolution.apiPrices показывает результат проверки при загрузке или чтении
 кэша: available/cache_hit/unavailable, usd,
-updatedAt, validUntil, source и reason. В diagnostics.prices видны также
+updatedAt, validUntil, source, ageSeconds, freshnessStatus, maxAgeSeconds и reason.
+В diagnostics.prices видны также
 использованные цены компонентов. Это не данные Curve PriceCache.
+
+Политика вынесена в [apiFreshness.go](apiFreshness.go).
+[Границы срока, использование в LP и проверка через Swagger](API_FRESHNESS_RU.md).
 
 Оценки weETH в Postgres
 ----------------------
