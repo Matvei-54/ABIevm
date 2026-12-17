@@ -71,6 +71,12 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 	tokens = uniqueTokens
 	report.Requested = len(tokens)
 	var observationMu sync.Mutex
+	emaEvidence := make(map[common.Address]dto.EMARouteDiagnostic)
+	priceCtx = context.WithValue(priceCtx, stakeDAOEMAEvidenceKey{}, func(check dto.EMARouteDiagnostic) {
+		observationMu.Lock()
+		defer observationMu.Unlock()
+		emaEvidence[check.Token] = check
+	})
 	priceCtx = context.WithValue(priceCtx, stakeDAOPriceEvidenceKey{}, func(check dto.APIPriceCheck) {
 		observationMu.Lock()
 		defer observationMu.Unlock()
@@ -108,6 +114,22 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 		return report, fmt.Errorf("%w: token prices: %w", ErrRPCUnavailable, priceErr)
 	}
 	if report != nil {
+		for _, route := range stakeDAOEMARoutes {
+			if check, ok := emaEvidence[route.token]; ok {
+				if provider, ok := s.prices.(*stakeDAOPrices); ok && check.ValidUntil != nil && !provider.now().Before(*check.ValidUntil) && check.Status == "available" {
+					check.Status, check.Reason, check.USD = "unavailable", "ema_quote_expired_during_resolution", nil
+				}
+				report.EMARoutes = append(report.EMARoutes, check)
+				if info, exists := observations[check.Token]; exists {
+					info.Route = stakeDAOEMASource
+					if check.Status != "available" {
+						info.Status, info.Reason = check.Status, check.Reason
+						info.Contract, info.Method, info.HTTPStatus, info.RPCCode = check.FailedContract, check.FailedMethod, check.HTTPStatus, check.RPCCode
+					}
+					observations[check.Token] = info
+				}
+			}
+		}
 		report.ElapsedMilliseconds = time.Since(started).Milliseconds()
 		if provider, ok := s.prices.(*stakeDAOPrices); ok {
 			for i := range report.APIPrices {

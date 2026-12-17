@@ -245,14 +245,15 @@ func (r *StakeDAOPoolsResponse) Summary() StakeDAOPoolsSummaryResponse {
 }
 
 type StakeDAOPriceResolution struct {
-	APIPrices           []APIPriceCheck     `json:"apiPrices,omitempty"`
-	Tokens              []prices.Resolution `json:"tokens,omitempty"`
-	Status              string              `json:"status"`
-	Reason              string              `json:"reason,omitempty"`
-	Requested           int                 `json:"tokensRequested"`
-	Available           int                 `json:"tokensAvailable"`
-	BudgetSeconds       float64             `json:"budgetSeconds"`
-	ElapsedMilliseconds int64               `json:"elapsedMilliseconds"`
+	EMARoutes           []EMARouteDiagnostic `json:"emaRoutes,omitempty"`
+	APIPrices           []APIPriceCheck      `json:"apiPrices,omitempty"`
+	Tokens              []prices.Resolution  `json:"tokens,omitempty"`
+	Status              string               `json:"status"`
+	Reason              string               `json:"reason,omitempty"`
+	Requested           int                  `json:"tokensRequested"`
+	Available           int                  `json:"tokensAvailable"`
+	BudgetSeconds       float64              `json:"budgetSeconds"`
+	ElapsedMilliseconds int64                `json:"elapsedMilliseconds"`
 }
 
 // Request-local counts for the pools stage, not price/history RPCs.

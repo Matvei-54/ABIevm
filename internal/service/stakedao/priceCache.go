@@ -15,10 +15,12 @@ type stakeDAOPriceEvidenceKey struct{}
 type stakeDAOAPICycleKey struct{}
 type stakeDAOAPIFetchKey struct{}
 type stakeDAOAPICycle struct {
-	once     sync.Once
-	ctx      context.Context
-	chainID  int64
-	snapshot prices.Snapshot
+	once       sync.Once
+	ctx        context.Context
+	chainID    int64
+	snapshot   prices.Snapshot
+	emaMu      sync.Mutex
+	emaResults map[common.Address]*stakeDAOEMAResult
 }
 
 // PriceCache stores Quote, not the timestamp-free floats used by legacy Curve.
@@ -28,18 +30,25 @@ type stakeDAOPrices struct {
 	PriceCache *prices.MemoryStore
 	api        prices.Source
 	contracts  *prices.TokenPriceService
+	source     stakeDAOContractPriceSource
+	ema        *stakeDAOEMAStore
+	strict     bool
 	now        func() time.Time
 }
 
 func newStakeDAOPrices(base prices.Provider) *stakeDAOPrices {
-	p := &stakeDAOPrices{base: base, PriceCache: prices.NewMemoryStore(), api: prices.NewLlamaSource(nil), now: time.Now}
+	p := &stakeDAOPrices{base: base, PriceCache: prices.NewMemoryStore(), api: prices.NewLlamaSource(nil), now: time.Now, ema: newStakeDAOEMAStore()}
 	engineQuotes := stakeDAOEngineQuotes{prices: p}
-	p.contracts = prices.NewTokenPriceService(engineQuotes, stakeDAOContractPriceSource{prices.NewContractSource(engineQuotes)})
+	p.source = stakeDAOContractPriceSource{prices.NewContractSource(engineQuotes)}
+	p.contracts = prices.NewTokenPriceService(engineQuotes, p.source)
 	return p
 }
 func (p *stakeDAOPrices) cached(ctx context.Context, key prices.TokenKey) (prices.Quote, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return prices.Quote{}, false, err
+	}
+	if key.ChainID == 1 && stakeDAOIsEMAToken(key.Address) {
+		return p.cachedEMA(ctx, key)
 	}
 	if provider, ok := p.base.(quoteProvider); ok {
 		q, err := provider.GetTokenQuote(ctx, key.Address, key.ChainID)
@@ -54,6 +63,9 @@ func (p *stakeDAOPrices) cached(ctx context.Context, key prices.TokenKey) (price
 	return q, found && validStakeDAOQuoteFor(key, q, p.now()), nil
 }
 func (p *stakeDAOPrices) Get(ctx context.Context, key prices.TokenKey) (prices.Quote, bool, error) {
+	if key.ChainID == 1 && stakeDAOIsEMAToken(key.Address) {
+		return p.emaPrice(ctx, key)
+	}
 	q, found, err := p.cached(ctx, key)
 	if err != nil || found {
 		return q, found, err
@@ -65,7 +77,7 @@ func (p *stakeDAOPrices) Get(ctx context.Context, key prices.TokenKey) (prices.Q
 			break
 		}
 	}
-	if cycle, ok := ctx.Value(stakeDAOAPICycleKey{}).(*stakeDAOAPICycle); ok && approved && key.ChainID == 1 && ctx.Value(stakeDAOAPIFetchKey{}) == true {
+	if cycle, ok := ctx.Value(stakeDAOAPICycleKey{}).(*stakeDAOAPICycle); ok && approved && p.api != nil && key.ChainID == 1 && ctx.Value(stakeDAOAPIFetchKey{}) == true {
 		cycle.once.Do(func() { p.fetchBasePrices(cycle.ctx, cycle.chainID) })
 		return p.cached(ctx, key)
 	}
@@ -99,7 +111,12 @@ func (p *stakeDAOPrices) EnsurePrices(ctx context.Context, chainID int64, tokens
 }
 func (p *stakeDAOPrices) EnsurePricesAt(ctx context.Context, chainID int64, tokens []common.Address, snapshot prices.Snapshot) error {
 	cycle := &stakeDAOAPICycle{ctx: ctx, chainID: chainID, snapshot: snapshot}
-	return p.contracts.EnsurePricesAt(context.WithValue(ctx, stakeDAOAPICycleKey{}, cycle), chainID, tokens, snapshot)
+	ctx = context.WithValue(ctx, stakeDAOAPICycleKey{}, cycle)
+	if p.strict {
+		_, err := p.source.FetchAt(ctx, chainID, tokens, snapshot)
+		return err
+	}
+	return p.contracts.EnsurePricesAt(ctx, chainID, tokens, snapshot)
 }
 func (p *stakeDAOPrices) fetchBasePrices(ctx context.Context, chainID int64) {
 	var missing []common.Address

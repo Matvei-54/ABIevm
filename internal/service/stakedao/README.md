@@ -1,4 +1,7 @@
-Актуальная доработка цен OUSD/VUSD/alUSD/USD3 и сохранения готовых оценок weETH:
+EMA-маршруты msETH/msUSD/OETH подключены локально в StakeDAO:
+[EMA_PRICE_ROUTES_RU.md](EMA_PRICE_ROUTES_RU.md) — проверки, поля JSON и три gauge для Swagger.
+
+Доработка цен OUSD/VUSD/alUSD/USD3 и сохранения готовых оценок weETH:
 [API_PRICES_AND_SAVED_ESTIMATES_RU.md](API_PRICES_AND_SAVED_ESTIMATES_RU.md).
 Проверяемый предел API для этих четырёх токенов — 60 минут:
 [API_FRESHNESS_RU.md](API_FRESHNESS_RU.md).

@@ -196,7 +196,7 @@ func (s *StakeDAOService) getPoolsSelected(ctx context.Context, network string, 
 		return s.stateSnapshot(ctx, network, block, header, sample.gauges)
 	}
 	if sample != nil && sample.strictPrices {
-		s.prices = prices.NewSnapshotPriceService(header.Time)
+		s.prices = newStakeDAOSnapshotPrices(header.Time)
 	}
 	var vaults []StakeDAOVaultInfo
 	if sample != nil && len(sample.gauges) > 0 {
