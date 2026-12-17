@@ -1,0 +1,712 @@
+{
+  "scope": "research_only_not_runtime_configuration",
+  "inputSnapshotBlock": 26650658,
+  "onchainReads": "latest; exploratory calls are not an atomic historical snapshot",
+  "observations": [
+    {
+      "block": "26650910",
+      "hash": "0xf375378b641cab2c390bab30cd80e5b6c817f1c4b950c7a53a3ff7a327f0786c",
+      "reads": "latest_unpinned",
+      "timestamp": 1797520715
+    },
+    {
+      "args": null,
+      "contract": "0x0d86883faf4ffd7aeb116390af37746f45b6f378",
+      "method": "main",
+      "result": [
+        "0x81117e3e98910c3dcf956b5fc97a7212e047acf4"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x81117e3e98910C3dCF956b5Fc97a7212E047AcF4",
+      "method": "assetRegistry",
+      "result": [
+        "0xd75c9768c8ec003b792afac35d0bbacb44b5e500"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x81117e3e98910C3dCF956b5Fc97a7212E047AcF4",
+      "method": "basketHandler",
+      "result": [
+        "0x19835e5817a6fdc944100e86da2fce86327457b8"
+      ]
+    },
+    {
+      "args": [
+        "0x0d86883faf4ffd7aeb116390af37746f45b6f378"
+      ],
+      "contract": "0xd75C9768c8EC003B792AFAC35d0bBacB44B5e500",
+      "method": "toAsset",
+      "result": [
+        "0xdf41afd5b0a46c58ae126cccf589f4e80eb4d2c9"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xdf41Afd5B0a46C58AE126cCcf589F4E80eB4d2C9",
+      "method": "erc20",
+      "result": [
+        "0x0d86883faf4ffd7aeb116390af37746f45b6f378"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xdf41Afd5B0a46C58AE126cCcf589F4E80eB4d2C9",
+      "method": "price",
+      "result": [
+        "1141971637006013068",
+        "1147982777328423607"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xdf41Afd5B0a46C58AE126cCcf589F4E80eB4d2C9",
+      "method": "lastSave",
+      "result": [
+        "0"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xdf41Afd5B0a46C58AE126cCcf589F4E80eB4d2C9",
+      "method": "version",
+      "result": [
+        "4.2.0"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xca83dde9c22254f58e771be5e157773212acbac3",
+      "method": "gateway",
+      "result": [
+        "0xdad503f8b9d42bb7af3afc588358d30163e4416f"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xca83dde9c22254f58e771be5e157773212acbac3",
+      "method": "treasury",
+      "result": [
+        "0x32e947fe3a8e978fbe1ceeab8d51bc7a9c881b3e"
+      ]
+    },
+    {
+      "contract": "0x47fb2585d2c56fe188d0e6ec628a38b74fceeedf",
+      "detail": "execution reverted: Feed not found",
+      "error": "eth_call_failed",
+      "method": "getFeed"
+    },
+    {
+      "contract": "0x47fb2585d2c56fe188d0e6ec628a38b74fceeedf",
+      "detail": "execution reverted: Feed not found",
+      "error": "eth_call_failed",
+      "method": "getFeed"
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0x964573b560da1ce5b10dd09a4723c5ccbe9f9688",
+      "method": "coins",
+      "result": [
+        "0x0d86883faf4ffd7aeb116390af37746f45b6f378"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0x7ba89bc658c07569cfa6d7947adaa80181a24568",
+      "method": "coins",
+      "result": [
+        "0xcacd6fd266af91b8aed52accc382b4e165586e29"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0xde0576968c898bbe7bf13d79862f252c58443f96",
+      "method": "coins",
+      "result": [
+        "0xcacd6fd266af91b8aed52accc382b4e165586e29"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0x964573b560da1ce5b10dd09a4723c5ccbe9f9688",
+      "method": "balances",
+      "result": [
+        "156502088395258893749"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0x7ba89bc658c07569cfa6d7947adaa80181a24568",
+      "method": "balances",
+      "result": [
+        "110834047193022000262616"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0xde0576968c898bbe7bf13d79862f252c58443f96",
+      "method": "balances",
+      "result": [
+        "708423899457398524"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "contract": "0x7ba89bc658c07569cfa6d7947adaa80181a24568",
+      "method": "coins",
+      "result": [
+        "0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "contract": "0x964573b560da1ce5b10dd09a4723c5ccbe9f9688",
+      "method": "coins",
+      "result": [
+        "0x9d39a5de30e57443bff2a8307a4256c8797a3497"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "contract": "0xde0576968c898bbe7bf13d79862f252c58443f96",
+      "method": "coins",
+      "result": [
+        "0xca83dde9c22254f58e771be5e157773212acbac3"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "contract": "0x964573b560da1ce5b10dd09a4723c5ccbe9f9688",
+      "method": "balances",
+      "result": [
+        "153479463562796494458"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "contract": "0x7ba89bc658c07569cfa6d7947adaa80181a24568",
+      "method": "balances",
+      "result": [
+        "1347856895531"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "contract": "0xde0576968c898bbe7bf13d79862f252c58443f96",
+      "method": "balances",
+      "result": [
+        "707727192104950119"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x964573b560da1ce5b10dd09a4723c5ccbe9f9688",
+      "method": "ma_last_time",
+      "result": [
+        "611592339765048857139831564578463669147999977407"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x7ba89bc658c07569cfa6d7947adaa80181a24568",
+      "method": "ma_last_time",
+      "result": [
+        "611664550405568415649286200377157549816616844463"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xde0576968c898bbe7bf13d79862f252c58443f96",
+      "method": "ma_last_time",
+      "result": [
+        "611640527831593265077519539983371296707953850155"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x7ba89bc658c07569cfa6d7947adaa80181a24568",
+      "method": "ma_exp_time",
+      "result": [
+        "866"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x964573b560da1ce5b10dd09a4723c5ccbe9f9688",
+      "method": "ma_exp_time",
+      "result": [
+        "866"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xde0576968c898bbe7bf13d79862f252c58443f96",
+      "method": "ma_exp_time",
+      "result": [
+        "866"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x964573b560da1ce5b10dd09a4723c5ccbe9f9688",
+      "method": "totalSupply",
+      "result": [
+        "323010222076180363380"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x7ba89bc658c07569cfa6d7947adaa80181a24568",
+      "method": "totalSupply",
+      "result": [
+        "1682723096924394207308882"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xde0576968c898bbe7bf13d79862f252c58443f96",
+      "method": "totalSupply",
+      "result": [
+        "1415801801257730692"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x964573b560da1ce5b10dd09a4723c5ccbe9f9688",
+      "method": "stored_rates",
+      "result": [
+        [
+          "1145004826137477195",
+          "1264018650684672690"
+        ]
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x7ba89bc658c07569cfa6d7947adaa80181a24568",
+      "method": "stored_rates",
+      "result": [
+        [
+          "1000000000000000000",
+          "1196787000000000000000000000000"
+        ]
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xde0576968c898bbe7bf13d79862f252c58443f96",
+      "method": "stored_rates",
+      "result": [
+        [
+          "1000000000000000000",
+          "1000000000000000000"
+        ]
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0x964573b560da1ce5b10dd09a4723c5ccbe9f9688",
+      "method": "price_oracle",
+      "result": [
+        "999773734175595192"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0x7ba89bc658c07569cfa6d7947adaa80181a24568",
+      "method": "price_oracle",
+      "result": [
+        "970922556593943014"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0xde0576968c898bbe7bf13d79862f252c58443f96",
+      "method": "price_oracle",
+      "result": [
+        "1000009744846390168"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0xafba5800252530ce71b03ba2bca2dd5ae44a7f3d",
+      "method": "coins",
+      "result": [
+        "0xca83dde9c22254f58e771be5e157773212acbac3"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0x65b05f6b0472b1f36a2f6d90a14cd21900851609",
+      "method": "coins",
+      "result": [
+        "0x0d86883faf4ffd7aeb116390af37746f45b6f378"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0xafba5800252530ce71b03ba2bca2dd5ae44a7f3d",
+      "method": "balances",
+      "result": [
+        "168332668274862084341961"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "contract": "0xafba5800252530ce71b03ba2bca2dd5ae44a7f3d",
+      "method": "coins",
+      "result": [
+        "0xf939e0a03fb07f59a73314e73794be0e57ac1b4e"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "contract": "0xafba5800252530ce71b03ba2bca2dd5ae44a7f3d",
+      "method": "balances",
+      "result": [
+        "207504914101353772264322"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xafba5800252530ce71b03ba2bca2dd5ae44a7f3d",
+      "method": "ma_last_time",
+      "result": [
+        "611660887606170878667665480612883154263588721315"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xafba5800252530ce71b03ba2bca2dd5ae44a7f3d",
+      "method": "ma_exp_time",
+      "result": [
+        "866"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xafba5800252530ce71b03ba2bca2dd5ae44a7f3d",
+      "method": "totalSupply",
+      "result": [
+        "375588866861299574887832"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xafba5800252530ce71b03ba2bca2dd5ae44a7f3d",
+      "method": "stored_rates",
+      "result": [
+        [
+          "1000000000000000000",
+          "1000000000000000000"
+        ]
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0xafba5800252530ce71b03ba2bca2dd5ae44a7f3d",
+      "method": "price_oracle",
+      "result": [
+        "997893547191596507"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0x65b05f6b0472b1f36a2f6d90a14cd21900851609",
+      "method": "balances",
+      "result": [
+        "361267060315370753969"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "contract": "0x65b05f6b0472b1f36a2f6d90a14cd21900851609",
+      "method": "coins",
+      "result": [
+        "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "contract": "0x65b05f6b0472b1f36a2f6d90a14cd21900851609",
+      "method": "balances",
+      "result": [
+        "378192825908006707328"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x65b05f6b0472b1f36a2f6d90a14cd21900851609",
+      "method": "ma_last_time",
+      "result": [
+        "611270262504758188884163480512529500535855926907"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x65b05f6b0472b1f36a2f6d90a14cd21900851609",
+      "method": "ma_exp_time",
+      "result": [
+        "866"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x65b05f6b0472b1f36a2f6d90a14cd21900851609",
+      "method": "totalSupply",
+      "result": [
+        "774614444215293520800"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x65b05f6b0472b1f36a2f6d90a14cd21900851609",
+      "method": "stored_rates",
+      "result": [
+        [
+          "1145004826137477195",
+          "1120095339116075772"
+        ]
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "contract": "0x65b05f6b0472b1f36a2f6d90a14cd21900851609",
+      "method": "price_oracle",
+      "result": [
+        "999945305861012604"
+      ]
+    },
+    {
+      "block": "26650916",
+      "hash": "0xa540e13feb5c3f5076c91992a5b6a90b86e52040fdb05b0dfad661fcfc5270e0",
+      "reads": "latest_unpinned",
+      "timestamp": 1797520787
+    },
+    {
+      "args": null,
+      "contract": "0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc",
+      "method": "name",
+      "result": [
+        "USD3"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc",
+      "method": "symbol",
+      "result": [
+        "USD3"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc",
+      "method": "decimals",
+      "result": [
+        6
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xca83dde9c22254f58e771be5e157773212acbac3",
+      "method": "name",
+      "result": [
+        "Vetro USD"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xca83dde9c22254f58e771be5e157773212acbac3",
+      "method": "symbol",
+      "result": [
+        "VUSD"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xca83dde9c22254f58e771be5e157773212acbac3",
+      "method": "decimals",
+      "result": [
+        18
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x19835e5817a6fdc944100e86da2fce86327457b8",
+      "method": "status",
+      "result": [
+        0
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x19835e5817a6fdc944100e86da2fce86327457b8",
+      "method": "isReady",
+      "result": [
+        true
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x19835e5817a6fdc944100e86da2fce86327457b8",
+      "method": "fullyCollateralized",
+      "result": [
+        true
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x81117e3e98910c3dcf956b5fc97a7212e047acf4",
+      "method": "frozen",
+      "result": [
+        false
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xdf41afd5b0a46c58ae126cccf589f4e80eb4d2c9",
+      "method": "cachedOracleData",
+      "result": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ]
+    },
+    {
+      "block": "26650924",
+      "hash": "0x5713229e52e40ee239947346473f287846b14ed37d2523ba99cdfb18ab315b85",
+      "reads": "latest_unpinned",
+      "timestamp": 1797520883
+    },
+    {
+      "args": null,
+      "contract": "0xd75c9768c8ec003b792afac35d0bbacb44b5e500",
+      "method": "lastRefresh",
+      "result": [
+        "1797374675"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xd75c9768c8ec003b792afac35d0bbacb44b5e500",
+      "method": "erc20s",
+      "result": [
+        [
+          "0x0d86883faf4ffd7aeb116390af37746f45b6f378",
+          "0x320623b8e4ff03373931769a31fc52a4e78b5d70",
+          "0xc00e94cb662c3520282e6f5717214004a7f26888",
+          "0x6b175474e89094c44da98b954eedeac495271d0f",
+          "0x83f20f44975d03b1b09e64809b757c47f942beea",
+          "0x27f2f159fe990ba83d57f39fd69661764bebf37a",
+          "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "0xdac17f958d2ee523a2206206994597c13d831ec7",
+          "0x0adc69041a2b086f8772acce2a754f410f211bed",
+          "0x6c3ea9036406852006290770bedfcaba0e23a0e8",
+          "0xbeef01735c132ada46aa9aa4c54623caa92a64cb",
+          "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd"
+        ]
+      ]
+    },
+    {
+      "args": [
+        "0xf939e0a03fb07f59a73314e73794be0e57ac1b4e",
+        "0x0000000000000000000000000000000000000348"
+      ],
+      "contract": "0x47fb2585d2c56fe188d0e6ec628a38b74fceeedf",
+      "method": "getFeed",
+      "result": [
+        "0xf3a0a2363ee3e5fc1ccf923f4ea9c06bac1a6834"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0xf3A0a2363Ee3e5FC1CcF923F4eA9c06BaC1A6834",
+      "method": "latestRoundData",
+      "result": [
+        "953",
+        "99644600",
+        "1797463123",
+        "1797463139",
+        "953"
+      ]
+    },
+    {
+      "args": [
+        "0xcacd6fd266af91b8aed52accc382b4e165586e29",
+        "0x0000000000000000000000000000000000000348"
+      ],
+      "contract": "0x47fb2585d2c56fe188d0e6ec628a38b74fceeedf",
+      "method": "getFeed",
+      "result": [
+        "0x62a897c3e81d809c7444bb63d7d51e1f2ebb6c3d"
+      ]
+    },
+    {
+      "args": null,
+      "contract": "0x62a897c3e81d809c7444BB63D7D51E1F2EbB6C3D",
+      "method": "latestRoundData",
+      "result": [
+        "624",
+        "99983565",
+        "1797457709",
+        "1797457727",
+        "624"
+      ]
+    }
+  ]
+}
