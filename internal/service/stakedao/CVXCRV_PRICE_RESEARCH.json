@@ -1,0 +1,330 @@
+{
+  "scope": "research_only_not_runtime_configuration",
+  "inputSnapshotBlock": 26663496,
+  "rpcScope": "historical call rejected by public endpoint; successful reads used latest, not one atomic snapshot",
+  "head": {
+    "number": "0x196dad1",
+    "hash": "0x7cf1c3abefb84b99c4d6123438b4f789261e968b8b657a18eb887a8a018e0c5c",
+    "timestamp": "0x6b2653d7"
+  },
+  "observations": [
+    {
+      "head": "0x196dace"
+    },
+    {
+      "args": [
+        "0x971add32ea87f10bd192671630be3be8a11b8623"
+      ],
+      "block": "latest",
+      "contract": "0xf98b45fa17de75fb1ad0e7afd971b0ca00e379fc",
+      "method": "get_pool_from_lp_token",
+      "result": [
+        "0x971add32ea87f10bd192671630be3be8a11b8623"
+      ]
+    },
+    {
+      "args": [
+        "0x971add32ea87f10bd192671630be3be8a11b8623"
+      ],
+      "block": "latest",
+      "contract": "0xf98b45fa17de75fb1ad0e7afd971b0ca00e379fc",
+      "method": "get_lp_token",
+      "result": [
+        "0x971add32ea87f10bd192671630be3be8a11b8623"
+      ]
+    },
+    {
+      "args": [
+        "0x971add32ea87f10bd192671630be3be8a11b8623"
+      ],
+      "block": "latest",
+      "contract": "0xf98b45fa17de75fb1ad0e7afd971b0ca00e379fc",
+      "method": "is_meta",
+      "result": [
+        false
+      ]
+    },
+    {
+      "args": [
+        "0x971add32ea87f10bd192671630be3be8a11b8623"
+      ],
+      "block": "latest",
+      "contract": "0xf98b45fa17de75fb1ad0e7afd971b0ca00e379fc",
+      "method": "get_n_coins",
+      "result": [
+        "2"
+      ]
+    },
+    {
+      "args": [
+        "0x971add32ea87f10bd192671630be3be8a11b8623"
+      ],
+      "block": "latest",
+      "contract": "0xf98b45fa17de75fb1ad0e7afd971b0ca00e379fc",
+      "method": "get_balances",
+      "result": [
+        [
+          "2216633679187378965170518",
+          "54750381052291014025402809",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ]
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "block": "latest",
+      "contract": "0x971add32ea87f10bd192671630be3be8a11b8623",
+      "method": "coins",
+      "result": [
+        "0xd533a949740bb3306d119cc777fa900ba034cd52"
+      ]
+    },
+    {
+      "args": [
+        0
+      ],
+      "block": "latest",
+      "contract": "0x971add32ea87f10bd192671630be3be8a11b8623",
+      "method": "balances",
+      "result": [
+        "2216633679187378965170518"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "block": "latest",
+      "contract": "0x971add32ea87f10bd192671630be3be8a11b8623",
+      "method": "coins",
+      "result": [
+        "0x62b9c7356a2dc64a1969e19c23e4f579f9810aa7"
+      ]
+    },
+    {
+      "args": [
+        1
+      ],
+      "block": "latest",
+      "contract": "0x971add32ea87f10bd192671630be3be8a11b8623",
+      "method": "balances",
+      "result": [
+        "54750381052291014025402809"
+      ]
+    },
+    {
+      "args": null,
+      "block": "latest",
+      "contract": "0x971add32ea87f10bd192671630be3be8a11b8623",
+      "method": "price_oracle",
+      "result": [
+        "427016833334531297"
+      ]
+    },
+    {
+      "args": null,
+      "block": "latest",
+      "contract": "0x971add32ea87f10bd192671630be3be8a11b8623",
+      "method": "ma_last_time",
+      "result": [
+        "1797672923"
+      ]
+    },
+    {
+      "args": null,
+      "block": "latest",
+      "contract": "0x971add32ea87f10bd192671630be3be8a11b8623",
+      "method": "ma_exp_time",
+      "result": [
+        "2597"
+      ]
+    },
+    {
+      "args": null,
+      "block": "latest",
+      "contract": "0x971add32ea87f10bd192671630be3be8a11b8623",
+      "method": "totalSupply",
+      "result": [
+        "53140456738107555128206120"
+      ]
+    },
+    {
+      "args": null,
+      "block": "latest",
+      "contract": "0x971add32ea87f10bd192671630be3be8a11b8623",
+      "method": "decimals",
+      "result": [
+        18
+      ]
+    },
+    {
+      "args": null,
+      "block": "latest",
+      "contract": "0x62b9c7356a2dc64a1969e19c23e4f579f9810aa7",
+      "method": "decimals",
+      "result": [
+        18
+      ]
+    },
+    {
+      "block": "latest",
+      "contract": "0x47fb2585d2c56fe188d0e6ec628a38b74fceeedf",
+      "method": "getFeed",
+      "errorClass": "contract_revert",
+      "reason": "feed_not_found"
+    },
+    {
+      "args": null,
+      "block": "latest",
+      "contract": "0xd533a949740bb3306d119cc777fa900ba034cd52",
+      "method": "decimals",
+      "result": [
+        18
+      ]
+    },
+    {
+      "args": [
+        "0xd533a949740bb3306d119cc777fa900ba034cd52",
+        "0x0000000000000000000000000000000000000348"
+      ],
+      "block": "latest",
+      "contract": "0x47fb2585d2c56fe188d0e6ec628a38b74fceeedf",
+      "method": "getFeed",
+      "result": [
+        "0xda0da298550e8e449b935cea865c8100f3ca1b73"
+      ]
+    },
+    {
+      "block": "latest",
+      "contract": "0x62b9c7356a2dc64a1969e19c23e4f579f9810aa7",
+      "method": "asset",
+      "errorClass": "contract_revert",
+      "reason": "execution_reverted"
+    },
+    {
+      "args": null,
+      "block": "latest",
+      "contract": "0xda0da298550e8e449b935cea865c8100f3ca1b73",
+      "method": "description",
+      "result": [
+        "CRV / USD"
+      ]
+    },
+    {
+      "args": null,
+      "block": "latest",
+      "contract": "0xda0da298550e8e449b935cea865c8100f3ca1b73",
+      "method": "decimals",
+      "result": [
+        8
+      ]
+    },
+    {
+      "args": null,
+      "block": "latest",
+      "contract": "0xda0da298550e8e449b935cea865c8100f3ca1b73",
+      "method": "latestRoundData",
+      "result": [
+        "23196",
+        "13672083",
+        "1797652991",
+        "1797653003",
+        "23196"
+      ]
+    },
+    {
+      "block": "latest",
+      "codeHash": "0x148d1345059482faa8834aff0630c9a4b47393df8edf9d99605b8f2f04752f62",
+      "codeLength": 45,
+      "implementation": "0xc629a01eC23AB04E1050500A3717A2a5c0701497",
+      "implementationHash": "0x992effe83a11d642ce410a6512930f6d6d535c0ad99c3bebd3d9f447aae2ce06",
+      "pool": "0x971add32ea87f10bd192671630be3be8a11b8623",
+      "runtime": "0x363d3d373d3d3d363d73c629a01ec23ab04e1050500a3717a2a5c07014975af43d82803e903d91602b57fd5bf3"
+    }
+  ],
+  "plainRateStorage": [
+    {
+      "slot": 0,
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "slot": 1,
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": "0x000000000000000000000000b9fc157394af804a3578134a6585c0dc9cc990d4"
+    },
+    {
+      "slot": 2,
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": "0x000000000000000000000000d533a949740bb3306d119cc777fa900ba034cd52"
+    },
+    {
+      "slot": 3,
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": "0x00000000000000000000000062b9c7356a2dc64a1969e19c23e4f579f9810aa7"
+    },
+    {
+      "slot": 13,
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": "0x0000000000000000000000000000000000000000000000000de0b6b3a7640000"
+    },
+    {
+      "slot": 14,
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": "0x0000000000000000000000000000000000000000000000000de0b6b3a7640000"
+    }
+  ],
+  "approximateCalculation": {
+    "head": 26663633,
+    "timestamp": 1797673943,
+    "emaCvxCrvInCrv": "0.427016833334531297",
+    "crvUSD": "0.13672083",
+    "cvxcrvUSD": "0.05838209587746878658681651",
+    "emaAgeSeconds": 1020,
+    "maExpTimeSeconds": "2597",
+    "anchorAgeSeconds": 20940,
+    "balanceCRV": "2216633.679187378965170518",
+    "balanceCvxCRV": "54750381.052291014025402809",
+    "sideUSD": [
+      "303059.9964244521776426543125",
+      "3196441.995922804375597025334"
+    ],
+    "lpUSD": "0.06585381848699332941268647406",
+    "pegOvervaluationFactor": "2.341828054390973443460485570"
+  },
+  "apiComparison": {
+    "coins": {
+      "ethereum:0x62b9c7356a2dc64a1969e19c23e4f579f9810aa7": {
+        "decimals": 18,
+        "symbol": "cvxCRV",
+        "price": 0.06027401966635602,
+        "timestamp": 1797667687,
+        "confidence": 0.99
+      },
+      "ethereum:0xd533a949740bb3306d119cc777fa900ba034cd52": {
+        "decimals": 18,
+        "symbol": "CRV",
+        "price": 0.137334542,
+        "timestamp": 1797673896,
+        "confidence": 0.999
+      }
+    }
+  },
+  "crossFeedRegistryProbes": {
+    "cvxCRV/CRV": "Feed not found",
+    "cvxCRV/ETH": "Feed not found"
+  }
+}
