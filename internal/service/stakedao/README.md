@@ -1,5 +1,5 @@
-EMA-маршруты msETH/msUSD/OETH подключены локально в StakeDAO:
-[EMA_PRICE_ROUTES_RU.md](EMA_PRICE_ROUTES_RU.md) — проверки, поля JSON и три gauge для Swagger.
+EMA-маршруты msETH/msUSD/OETH/cvxCRV подключены локально в StakeDAO:
+[EMA_PRICE_ROUTES_RU.md](EMA_PRICE_ROUTES_RU.md) — проверки, поля JSON и gauge для Swagger.
 
 Доработка цен OUSD/VUSD/alUSD/USD3 и сохранения готовых оценок weETH:
 [API_PRICES_AND_SAVED_ESTIMATES_RU.md](API_PRICES_AND_SAVED_ESTIMATES_RU.md).

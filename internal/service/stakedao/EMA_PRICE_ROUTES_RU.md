@@ -1,4 +1,4 @@
-# EMA-маршруты msETH, msUSD и OETH
+# EMA-маршруты msETH, msUSD, OETH и cvxCRV
 
 Основная реализация находится в отдельном `emaPriceRoutes.go`, DTO диагностики —
 в `dto/emaRoutes.go`. Интеграция выполнена только в StakeDAO; Curve, общий
@@ -12,25 +12,27 @@
 | msETH `0x64351fc9810adad17a690e4e1717df5e7e085160` | `0xa4c567c662349bec3d0fb94c4e7f85ba95e208e4` | msETH / WETH | `price_oracle()` | `ETH/USD / (EMA/1e18)` |
 | msUSD `0xab5eb14c09d416f0ac63661e57edb7aecdb9befa` | `0x9a9e2e70919c75d80aaaa1d483c46cdbb8ac4d1b` | frxUSD / msUSD | `price_oracle(0)` | `frxUSD/USD * (EMA/1e18)` |
 | OETH `0x856c4efb76c1d1ae02e20ceb03a2a6a08b0b8dc3` | `0xcc7d5785ad5755b6164e21495e07adb0ff11c2a8` | OETH / WETH | `price_oracle(0)` | `ETH/USD / (EMA/1e18)` |
+| cvxCRV `0x62b9c7356a2dc64a1969e19c23e4f579f9810aa7` | `0x971add32ea87f10bd192671630be3be8a11b8623` | CRV / cvxCRV | `price_oracle()` | `CRV/USD * (EMA/1e18)` |
 
 Источник котировки — `stakedao_curve_ema_usd`. Протокольный peg Metronome,
 условная цена $1/1 ETH, rebasing credits OETH и Reserve NAV здесь не используются.
-API для этих трёх адресов не добавлен. Предыдущий HTTP-предел 60 минут для
+API для этих EMA-токенов не добавлен. Предыдущий HTTP-предел 60 минут для
 OUSD/VUSD/alUSD/USD3 сохранён отдельно.
 
 USD-anchors:
 
 - ETH/USD: `0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419`, description `ETH / USD`;
 - frxUSD/USD: `0x62a897c3e81d809c7444bb63d7d51e1f2ebb6c3d`, description `frxUSD / USD`.
+- CRV/USD: `0xda0da298550e8e449b935cea865c8100f3ca1b73`, description `CRV / USD`.
 
 ## Проверки
 
 - Ethereum chain ID=1 и фиксированные block/timestamp запроса.
-- Runtime code hash исследованного reference-пула; для msETH также code hash
+- Runtime code hash исследованного reference-пула; для msETH и cvxCRV также code hash
   реализации минимального клона. Неизвестный код отклоняется.
 - Точное соответствие coins, их порядка и decimals=18.
 - У NG — `N_COINS=2`, `stored_rates=[1e18,1e18]`.
-- У plain msETH/WETH нормализация подтверждена отдельно по immutable
+- У plain msETH/WETH и CRV/cvxCRV нормализация подтверждена отдельно по immutable
   initialization/storage и закреплённому коду; rates не выводятся из peg.
 - `ma_exp_time` от 300 до 86400 секунд, EMA строго положительно.
 - Наблюдение — младшие 128 бит `ma_last_time`, без усечения больших значений.
@@ -56,9 +58,9 @@ provider URL и credentials в диагностический DTO не копи�
 
 Один токен рассчитывается один раз за цикл запроса; параллельные потребители
 переиспользуют завершённый результат. Промах для других токенов не сканирует
-автоматически все три новых источника. Готовые EMA-котировки и неизменяемые
-данные их происхождения хранятся отдельно в памяти, максимум три записи.
-Непроверенные старые котировки/peg из общего Provider для этих трёх адресов
+автоматически все EMA-источники. Готовые EMA-котировки и неизменяемые
+данные их происхождения хранятся отдельно в памяти, максимум четыре записи.
+Непроверенные старые котировки/peg из общего Provider для этих адресов
 не подставляются вместо EMA.
 
 Срок кэша не более 15 минут. `validUntil` дополнительно ограничен окончанием
@@ -71,6 +73,21 @@ provider URL и credentials в диагностический DTO не копи�
 проверка block hash в основном сервисе сохранена.
 
 ## Swagger
+
+Для **cvxCRV/CRV** использовать существующий diagnostics:
+
+```text
+http://localhost:8081/reservesStakedao/ethereum/diagnostics?gauges=0xfb18127c1471131468a1aad4785c19678e521d86&strictPrices=true
+```
+
+`block` и `weethFeeDays` оставить пустыми. Смотреть `priceResolution.emaRoutes[]`:
+token=cvxCRV, source=stakedao_curve_ema_usd, formula=anchor_usd * (ema_raw / 1e18).
+Далее — `pools[].tvl`, `apr`, `aprReasons`, `diagnostics.prices` с ценой LP
+и source=curve_metaregistry_nav. При stale/недостаточной ликвидности или
+непригодном anchor цена остаётся недоступной с конкретной причиной.
+Добавление цены не реализует торговую APY этого пула.
+
+Проверка предыдущих трёх маршрутов:
 
 Вызвать существующий метод:
 
@@ -145,6 +162,14 @@ maxAgeSeconds, validUntil. `sides` показывает raw balances и их USD
 
 ## Файлы для переноса
 
+Если предыдущая EMA-версия (msETH/msUSD/OETH) уже установлена полностью,
+для добавления cvxCRV достаточно обновить **только**
+`internal/service/stakedao/emaPriceRoutes.go`. DTO, интеграция в основной
+сервис, кэш и JSON-поля остаются совместимыми. Новая миграция не нужна.
+`emaPriceRoutes_test.go` и Markdown обновлены дополнительно для проверки/инструкции.
+
+Для проекта без полного предыдущего EMA-комплекта:
+
 Обновить все шесть runtime-файлов вместе:
 
 1. `internal/service/stakedao/emaPriceRoutes.go` — новый, основная логика;
@@ -160,9 +185,11 @@ Generated Swagger schema не менялась; новые поля возвра
 
 ## Проверки реализации
 
-Тесты проверяют все три направления/формулы, JSON диагностики, холодный/тёплый
+Тесты проверяют все четыре маршрута/формулы, JSON диагностики, холодный/тёплый
 кэш, concurrent dependency deduplication, historical snapshot, отказы кода,
 времени, монет, нормализации, ликвидности, anchor, транспортные ошибки и отсутствие
 утечки provider-body. Интеграционный тест проводит EMA-цену через реальный общий
 ContractSource в NAV LP и проверяет истечение LP вместе с зависимостью.
 RPC в этих тестах контролируемый; пользовательский полный endpoint не запускался.
+Отдельный тест cvxCRV проводит его дисконт через реальный MetaRegistry NAV
+в текущем и строгом историческом режиме, проверяет срок LP и отказ stale EMA.

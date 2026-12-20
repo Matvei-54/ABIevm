@@ -12,6 +12,7 @@ import (
 
 	"ABIevm/internal/service/prices"
 	"github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/rpc"
@@ -110,7 +111,11 @@ func (f *emaRouteFixture) CallContract(ctx context.Context, msg ethereum.CallMsg
 		}
 		out = []any{coin}
 	case "balances":
-		out = []any{new(big.Int).Mul(big.NewInt(1000000), big.NewInt(1e18))}
+		balance := int64(1000000)
+		if target == stakeDAOEMARoutes[3].pool {
+			balance = 10000000
+		}
+		out = []any{new(big.Int).Mul(big.NewInt(balance), big.NewInt(1e18))}
 	case "decimals":
 		d := uint8(18)
 		for _, r := range f.routes {
@@ -138,6 +143,9 @@ func (f *emaRouteFixture) CallContract(ctx context.Context, msg ethereum.CallMsg
 		if route.targetIndex == 1 {
 			raw = big.NewInt(800000000000000000)
 		}
+		if route.token == stakeDAOEMARoutes[3].token {
+			raw = big.NewInt(427000000000000000)
+		}
 		out = []any{raw}
 	case "description":
 		desc := ""
@@ -151,6 +159,9 @@ func (f *emaRouteFixture) CallContract(ctx context.Context, msg ethereum.CallMsg
 		answer := big.NewInt(2000 * 1e8)
 		if target == stakeDAOEMARoutes[1].feed {
 			answer = big.NewInt(99000000)
+		}
+		if target == stakeDAOEMARoutes[3].feed {
+			answer = big.NewInt(14000000)
 		}
 		updated := big.NewInt(int64(f.snapshot.Timestamp) - 300)
 		out = []any{big.NewInt(7), answer, updated, updated, big.NewInt(7)}
@@ -180,10 +191,10 @@ func TestStakeDAOEMARoutesReachPricesAndSwaggerReport(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if report.Available != 3 || len(report.EMARoutes) != 3 {
+	if report.Available != 4 || len(report.EMARoutes) != 4 {
 		t.Fatalf("missing EMA report: %+v", report)
 	}
-	expected := []string{"500", "0.792", "1000"}
+	expected := []string{"500", "0.792", "1000", "0.05978"}
 	for i, r := range stakeDAOEMARoutes {
 		q, e := p.GetTokenQuote(context.Background(), r.token, 1)
 		if e != nil || !q.USD.Equal(decimal.RequireFromString(expected[i])) || q.Source != stakeDAOEMASource || q.SourceContract != r.pool || q.BlockNumber != f.snapshot.Block {
@@ -476,5 +487,139 @@ func TestStakeDAOEMAValidationFailureIsVisibleInReportAndDoesNotFallback(t *test
 	f.codeFailure = rpc.HTTPError{StatusCode: 402, Status: "secret"}
 	if _, e = service.resolvePoolPrices(context.Background(), f.snapshot.Block, []common.Address{stakeDAOEMARoutes[1].token}, 1, false); !errors.Is(e, ErrRPCUnavailable) {
 		t.Fatal("fatal RPC error was hidden", e)
+	}
+}
+
+type cvxCRVLPFixture struct {
+	ema     *emaRouteFixture
+	methods abi.ABI
+}
+
+func (f *cvxCRVLPFixture) CodeAt(ctx context.Context, address common.Address, block *big.Int) ([]byte, error) {
+	return f.ema.CodeAt(ctx, address, block)
+}
+
+func (f *cvxCRVLPFixture) CallContract(ctx context.Context, msg ethereum.CallMsg, block *big.Int) ([]byte, error) {
+	route := stakeDAOEMARoutes[3]
+	method, err := f.methods.MethodById(msg.Data)
+	if err != nil {
+		return f.ema.CallContract(ctx, msg, block)
+	}
+	args, err := method.Inputs.Unpack(msg.Data[4:])
+	if err != nil {
+		return nil, err
+	}
+	if *msg.To == route.pool && method.Name == "totalSupply" {
+		f.ema.record(*msg.To, method.Name, block)
+		return method.Outputs.Pack(new(big.Int).Mul(big.NewInt(20000000), big.NewInt(1e18)))
+	}
+	registry := common.HexToAddress("0xf98b45fa17de75fb1ad0e7afd971b0ca00e379fc")
+	if *msg.To == registry {
+		f.ema.record(*msg.To, method.Name, block)
+		switch method.Name {
+		case "get_pool_from_lp_token", "get_lp_token":
+			return method.Outputs.Pack(route.pool)
+		case "is_meta":
+			return method.Outputs.Pack(false)
+		case "get_n_coins":
+			return method.Outputs.Pack(big.NewInt(2))
+		case "get_coins":
+			return method.Outputs.Pack([8]common.Address{route.anchor, route.token})
+		case "get_balances", "get_decimals":
+			var values [8]*big.Int
+			for i := range values {
+				values[i] = big.NewInt(0)
+			}
+			if method.Name == "get_balances" {
+				values[0] = new(big.Int).Mul(big.NewInt(10000000), big.NewInt(1e18))
+				values[1] = new(big.Int).Set(values[0])
+			} else {
+				values[0] = big.NewInt(18)
+				values[1] = big.NewInt(18)
+			}
+			return method.Outputs.Pack(values)
+		}
+	}
+	if method.Name == "getFeed" {
+		f.ema.record(*msg.To, method.Name, block)
+		if args[0].(common.Address) == route.anchor {
+			return method.Outputs.Pack(route.feed)
+		}
+		return nil, priceRevertError{}
+	}
+	if method.Name == "get_implementation_address" {
+		f.ema.record(*msg.To, method.Name, block)
+		return method.Outputs.Pack(common.Address{})
+	}
+	return f.ema.CallContract(ctx, msg, block)
+}
+
+// Exercise the real MetaRegistry NAV path, not a separately implemented LP formula.
+func TestStakeDAOCvxCRVDiscountFlowsThroughLPAndExpires(t *testing.T) {
+	for _, historical := range []bool{false, true} {
+		name := "current"
+		if historical {
+			name = "strict_historical"
+		}
+		t.Run(name, func(t *testing.T) {
+			p, f := newEMAFixture(t, historical)
+			methods, err := abi.JSON(strings.NewReader(`[
+{"type":"function","name":"getFeed","inputs":[{"type":"address"},{"type":"address"}],"outputs":[{"type":"address"}]},
+{"type":"function","name":"get_implementation_address","inputs":[{"type":"address"}],"outputs":[{"type":"address"}]},
+{"type":"function","name":"get_pool_from_lp_token","inputs":[{"type":"address"}],"outputs":[{"type":"address"}]},
+{"type":"function","name":"get_lp_token","inputs":[{"type":"address"}],"outputs":[{"type":"address"}]},
+{"type":"function","name":"is_meta","inputs":[{"type":"address"}],"outputs":[{"type":"bool"}]},
+{"type":"function","name":"get_n_coins","inputs":[{"type":"address"}],"outputs":[{"type":"uint256"}]},
+{"type":"function","name":"get_coins","inputs":[{"type":"address"}],"outputs":[{"type":"address[8]"}]},
+{"type":"function","name":"get_balances","inputs":[{"type":"address"}],"outputs":[{"type":"uint256[8]"}]},
+{"type":"function","name":"get_decimals","inputs":[{"type":"address"}],"outputs":[{"type":"uint256[8]"}]},
+{"type":"function","name":"totalSupply","inputs":[],"outputs":[{"type":"uint256"}]}
+]`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.override = func(_ common.Address, method string, _ []any) ([]any, error, bool) {
+				if method == "ma_last_time" {
+					return []any{big.NewInt(int64(f.snapshot.Timestamp) - 7200 + 60)}, nil, true
+				}
+				return nil, nil, false
+			}
+			snapshot := f.snapshot
+			snapshot.Caller = &cvxCRVLPFixture{ema: f, methods: methods}
+			route := stakeDAOEMARoutes[3]
+			if err = p.EnsurePricesAt(context.Background(), 1, []common.Address{route.pool}, snapshot); err != nil {
+				t.Fatal(err)
+			}
+			cvx, err := p.GetTokenQuote(context.Background(), route.token, 1)
+			if err != nil || !cvx.USD.Equal(decimal.RequireFromString("0.05978")) || cvx.USD.Equal(decimal.RequireFromString("0.14")) {
+				t.Fatal("cvxCRV discount lost", cvx, err)
+			}
+			lp, err := p.GetTokenQuote(context.Background(), route.pool, 1)
+			if err != nil || !lp.USD.Equal(decimal.RequireFromString("0.09989")) || lp.Source != "curve_metaregistry_nav" || lp.BlockNumber != snapshot.Block || lp.ValidUntil.Unix() != int64(snapshot.Timestamp)+60 {
+				t.Fatal("bad LP NAV or expiry", lp, err)
+			}
+			p.now = func() time.Time { return time.Unix(int64(snapshot.Timestamp)+61, 0) }
+			if _, err = p.GetTokenQuote(context.Background(), route.pool, 1); !errors.Is(err, prices.ErrPriceUnavailable) {
+				t.Fatal("LP survived expired cvxCRV source", err)
+			}
+		})
+	}
+}
+
+func TestStakeDAOCvxCRVStaleRouteStaysUnavailable(t *testing.T) {
+	p, f := newEMAFixture(t, false)
+	f.override = func(_ common.Address, method string, _ []any) ([]any, error, bool) {
+		if method == "ma_last_time" {
+			return []any{big.NewInt(int64(f.snapshot.Timestamp) - 7200)}, nil, true
+		}
+		return nil, nil, false
+	}
+	service := &StakeDAOService{prices: p, chainID: 1, snapshotTime: f.snapshot.Timestamp, client: &emaServiceFixture{fixtureRPC: &fixtureRPC{}, ema: f}}
+	report, err := service.resolvePoolPrices(context.Background(), f.snapshot.Block, []common.Address{stakeDAOEMARoutes[3].token}, 1, false)
+	if err != nil || report.Available != 0 || len(report.EMARoutes) != 1 || report.EMARoutes[0].Reason != "ema_observation_invalid_or_stale" || report.Tokens[0].Reason != "ema_observation_invalid_or_stale" {
+		t.Fatal("stale cvxCRV reason lost", report, err)
+	}
+	if _, err = p.GetTokenPrice(context.Background(), stakeDAOEMARoutes[3].token, 1); !errors.Is(err, prices.ErrPriceUnavailable) {
+		t.Fatal("stale EMA became a peg quote", err)
 	}
 }

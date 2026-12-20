@@ -35,13 +35,14 @@ type stakeDAOEMARoute struct {
 	anchorDescription            string
 }
 
-// Exact reviewed deployments. The plain pool's immutable initialization rates
-// were separately checked as [1e18,1e18]; see BASE_TOKEN_SOURCES_RU.md. Runtime
+// Exact reviewed deployments. Plain pools' immutable initialization rates were
+// checked as [1e18,1e18]; see BASE_TOKEN_SOURCES_RU.md and CVXCRV_PRICE_ROUTE_RU.md. Runtime
 // hashes prevent applying that review to another implementation/deployment.
 var stakeDAOEMARoutes = []stakeDAOEMARoute{
 	{token: common.HexToAddress("0x64351fc9810adad17a690e4e1717df5e7e085160"), pool: common.HexToAddress("0xa4c567c662349bec3d0fb94c4e7f85ba95e208e4"), anchor: common.HexToAddress("0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"), feed: common.HexToAddress("0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419"), targetIndex: 0, codeHash: common.HexToHash("0x148d1345059482faa8834aff0630c9a4b47393df8edf9d99605b8f2f04752f62"), implementation: common.HexToAddress("0xc629a01ec23ab04e1050500a3717a2a5c0701497"), implementationHash: common.HexToHash("0x992effe83a11d642ce410a6512930f6d6d535c0ad99c3bebd3d9f447aae2ce06"), anchorDescription: "ETH / USD"},
 	{token: common.HexToAddress("0xab5eb14c09d416f0ac63661e57edb7aecdb9befa"), pool: common.HexToAddress("0x9a9e2e70919c75d80aaaa1d483c46cdbb8ac4d1b"), anchor: common.HexToAddress("0xcacd6fd266af91b8aed52accc382b4e165586e29"), feed: common.HexToAddress("0x62a897c3e81d809c7444bb63d7d51e1f2ebb6c3d"), targetIndex: 1, indexed: true, codeHash: common.HexToHash("0x7f4c3ec49492138424d746f00a5eee1dcbacd761d0837a5e42568735288644ca"), anchorDescription: "frxUSD / USD"},
 	{token: common.HexToAddress("0x856c4efb76c1d1ae02e20ceb03a2a6a08b0b8dc3"), pool: common.HexToAddress("0xcc7d5785ad5755b6164e21495e07adb0ff11c2a8"), anchor: common.HexToAddress("0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"), feed: common.HexToAddress("0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419"), targetIndex: 0, indexed: true, codeHash: common.HexToHash("0x8b33e4c54cca2b340c5ac61ac287ecd06cfab84979e63c1260683abcc06f8138"), anchorDescription: "ETH / USD"},
+	{token: common.HexToAddress("0x62b9c7356a2dc64a1969e19c23e4f579f9810aa7"), pool: common.HexToAddress("0x971add32ea87f10bd192671630be3be8a11b8623"), anchor: common.HexToAddress("0xd533a949740bb3306d119cc777fa900ba034cd52"), feed: common.HexToAddress("0xda0da298550e8e449b935cea865c8100f3ca1b73"), targetIndex: 1, indexed: false, codeHash: common.HexToHash("0x148d1345059482faa8834aff0630c9a4b47393df8edf9d99605b8f2f04752f62"), implementation: common.HexToAddress("0xc629a01ec23ab04e1050500a3717a2a5c0701497"), implementationHash: common.HexToHash("0x992effe83a11d642ce410a6512930f6d6d535c0ad99c3bebd3d9f447aae2ce06"), anchorDescription: "CRV / USD"},
 }
 
 const stakeDAOEMAABI = `[
