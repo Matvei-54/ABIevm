@@ -162,6 +162,48 @@ maxAgeSeconds, validUntil. `sides` показывает raw balances и их USD
 
 ## Файлы для переноса
 
+### Если после замены одного файла нет EMA-диагностики
+
+В присланном ответе `response_1797861870935.json` были `strictPrices=true`,
+CRV/USD и asset_price_missing, но отсутствовали `poolReads`, `priceResolution`
+и `emaRoutes`. В приложенном логе также не было `pool_reads_done` и
+`price_resolution_done`. Такой ответ не соответствует полному актуальному
+диагностическому пути этого репозитория. Он сам по себе не доказывает stale EMA,
+нехватку ликвидности или отказ проверки code hash.
+
+Наиболее вероятна неполная поставка/запуск другой сборки, в частности старой
+ветки строгих цен. В `StkDaoSRV.go` должно быть:
+
+```go
+if sample != nil && sample.strictPrices {
+    s.prices = newStakeDAOSnapshotPrices(header.Time)
+}
+```
+
+Прежний `prices.NewSnapshotPriceService(header.Time)` создаёт общий контрактный
+provider, который не знает локального реестра `stakeDAOEMARoutes`. Добавление
+записи только в `emaPriceRoutes.go` такую ветку не подключит.
+
+Также `StkDaoSRV.go` должен вызывать `resolvePoolPrices` и присваивать результат
+`response.PriceResolution`, а DTO должен содержать поля PoolReads/PriceResolution.
+Обновить шесть runtime-файлов ниже из **одной** версии, пересобрать и перезапустить
+приложение из нужного каталога проекта. Проверить, что запрос на 8081 обслуживает
+пересобранный процесс, а не другая run configuration/копия проекта.
+
+Повторить тот же cvxCRV diagnostics. У полного актуального пути появятся
+`poolReads` и `priceResolution`; при попытке cvxCRV-маршрута — запись в
+`priceResolution.emaRoutes[]` с available или конкретным reason. Отсутствие
+этих полей следует решить до интерпретации пригодности самого EMA.
+
+Регрессионный тест `TestStakeDAOCvxCRVStrictDiagnosticsSelectsLocalEMAProvider`
+проверяет именно публичный входной метод `GetGaugeDiagnosticsAt`, выбор локального
+EMA в strict-режиме и сериализацию трёх диагностических полей. Его mock намеренно
+возвращает неизвестный код: отказ `ema_unreviewed_code` доказывает, что выбран
+EMA-путь; старая общая ветка этого теста не пройдёт. Это проверка подключения,
+не доказательство пригодности источника в пользовательском snapshot.
+
+### Полный совместимый комплект
+
 Если предыдущая EMA-версия (msETH/msUSD/OETH) уже установлена полностью,
 для добавления cvxCRV достаточно обновить **только**
 `internal/service/stakedao/emaPriceRoutes.go`. DTO, интеграция в основной

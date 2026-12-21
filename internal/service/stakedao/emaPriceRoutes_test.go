@@ -623,3 +623,32 @@ func TestStakeDAOCvxCRVStaleRouteStaysUnavailable(t *testing.T) {
 		t.Fatal("stale EMA became a peg quote", err)
 	}
 }
+
+// This protects the actual strict diagnostics entry point. Copying only the
+// registry cannot help a build that still selects prices.NewSnapshotPriceService.
+func TestStakeDAOCvxCRVStrictDiagnosticsSelectsLocalEMAProvider(t *testing.T) {
+	service, fixture := newPoolFixture(t)
+	gauge := common.HexToAddress("0xfb18127c1471131468a1aad4785c19678e521d86")
+	fixture.vaults[gauge] = common.HexToAddress("0xbb")
+	fixture.assets[gauge] = stakeDAOEMARoutes[3].token
+	fixture.headerTime = uint64(time.Now().Truncate(time.Second).Unix())
+	decimals := uint8(18)
+	fixture.assetDecimals = &decimals
+	response, err := service.GetGaugeDiagnosticsAt(context.Background(), "ethereum", []common.Address{gauge}, DiagnosticOptions{StrictPrices: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !response.StrictPrices || response.PriceResolution == nil || response.PoolReads == nil || len(response.Pools) != 1 || len(response.PriceResolution.EMARoutes) != 1 {
+		t.Fatalf("strict diagnostics bypassed local EMA/report integration: %+v", response)
+	}
+	route := response.PriceResolution.EMARoutes[0]
+	// The fixture intentionally supplies unreviewed code. Reject it, but expose
+	// why; a legacy generic provider would never reach this guard or this report.
+	if route.Token != stakeDAOEMARoutes[3].token || route.Reason != "ema_unreviewed_code" || route.FailedMethod != "eth_getCode" || route.BlockNumber != fixture.latest || fixture.codeReads == 0 {
+		t.Fatalf("EMA registry was not invoked by strict diagnostics: %+v codeReads=%d", route, fixture.codeReads)
+	}
+	raw, err := json.Marshal(response)
+	if err != nil || !strings.Contains(string(raw), `"priceResolution"`) || !strings.Contains(string(raw), `"poolReads"`) || !strings.Contains(string(raw), `"emaRoutes"`) {
+		t.Fatal("strict diagnostic JSON lost required evidence", string(raw), err)
+	}
+}
