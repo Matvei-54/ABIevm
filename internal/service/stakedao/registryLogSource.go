@@ -65,8 +65,11 @@ func (s *StakeDAOService) openRegistryLogSource(ctx context.Context, snapshot *t
 		}
 	}()
 	var observed stakeDAORPC = source
+	if s.preparation != nil {
+		observed = &calculationRPC{stakeDAORPC: observed, timeout: calculationRPCTimeout}
+	}
 	if progress := progressFrom(ctx); progress != nil {
-		observed = &observedRPC{stakeDAORPC: source, progress: progress}
+		observed = &observedRPC{stakeDAORPC: observed, progress: progress}
 	}
 	chain, err := observed.ChainID(ctx)
 	if err != nil {

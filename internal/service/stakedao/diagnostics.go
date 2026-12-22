@@ -62,6 +62,11 @@ func priceDiagnostic(token common.Address, quote prices.Quote) dto.PriceDiagnost
 }
 
 func (s *StakeDAOService) addPoolDiagnostics(ctx context.Context, block *big.Int, pool *dto.StakeDAOPool) {
+	s.addCachedPriceDiagnostics(ctx, pool)
+	s.addConvexDiagnostic(ctx, block, pool)
+}
+
+func (s *StakeDAOService) addCachedPriceDiagnostics(ctx context.Context, pool *dto.StakeDAOPool) {
 	if pool.Diagnostics == nil {
 		pool.Diagnostics = &dto.StakeDAOPoolDiagnostics{}
 	}
@@ -97,7 +102,6 @@ func (s *StakeDAOService) addPoolDiagnostics(ctx context.Context, block *big.Int
 			visit(reward.Token, 0)
 		}
 	}
-	s.addConvexDiagnostic(ctx, block, pool)
 }
 
 func (s *StakeDAOService) addConvexDiagnostic(ctx context.Context, block *big.Int, pool *dto.StakeDAOPool) {

@@ -52,6 +52,8 @@ type stakeDAONetwork struct {
 
 // StakeDAOService owns its RPC client; concurrent HTTP requests use separate instances.
 type StakeDAOService struct {
+	calculations    *calculationCache
+	preparation     *CalculationOptions // request-local; nil preserves the ordinary endpoint
 	registry        *RegistryService
 	boldYield       BOLDYieldReader
 	client          stakeDAORPC
@@ -87,9 +89,10 @@ func NewStakeDAOService(priceService prices.Provider) *StakeDAOService {
 		priceService = newStakeDAOPrices(priceService)
 	}
 	return &StakeDAOService{
-		prices:    priceService,
-		trading:   newTradingHistoryService(),
-		configErr: configErr,
+		calculations: newCalculationCache(),
+		prices:       priceService,
+		trading:      newTradingHistoryService(),
+		configErr:    configErr,
 		networks: map[string]stakeDAONetwork{
 			"ethereum": {rpcURL: rpcURL, logsRPCURL: strings.TrimSpace(os.Getenv("STAKEDAO_ETHEREUM_LOGS_RPC_URL")), chainID: 1, controller: common.HexToAddress(PROTOCOL_CONTROLLER_ETH_ARB), deploymentBlock: deploymentBlock},
 		},
@@ -125,6 +128,10 @@ func (s *StakeDAOService) GetPools(ctx context.Context, network string) (*dto.St
 }
 
 func (s *StakeDAOService) getPoolsWithSelection(ctx context.Context, network string, sample *poolSample) (result *dto.StakeDAOPoolsResponse, err error) {
+	return s.getPoolsWithMode(ctx, network, sample, nil)
+}
+
+func (s *StakeDAOService) getPoolsWithMode(ctx context.Context, network string, sample *poolSample, preparation *CalculationOptions) (result *dto.StakeDAOPoolsResponse, err error) {
 	config, ok := s.networks[network]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedNetwork, network)
@@ -144,6 +151,9 @@ func (s *StakeDAOService) getPoolsWithSelection(ctx context.Context, network str
 		return nil, fmt.Errorf("%w: dial: %w", ErrRPCUnavailable, err)
 	}
 	defer client.Close()
+	if preparation != nil {
+		client = &calculationRPC{stakeDAORPC: client, timeout: calculationRPCTimeout}
+	}
 	client = &observedRPC{stakeDAORPC: client, progress: progress}
 	if sample != nil {
 		client = newSampleRPC(client)
@@ -157,6 +167,7 @@ func (s *StakeDAOService) getPoolsWithSelection(ctx context.Context, network str
 		return nil, fmt.Errorf("%w: expected chain ID %d", ErrRPCUnavailable, config.chainID)
 	}
 	worker := &StakeDAOService{registry: s.registry, boldYield: s.boldYield, client: client, controller: config.controller, chainID: config.chainID, prices: s.prices, deploymentBlock: config.deploymentBlock, trading: s.trading, feeLogsRPCURL: config.logsRPCURL, dial: s.dial}
+	worker.preparation = preparation
 	worker.diagnostics = sample != nil && sample.diagnostics
 	return worker.getPoolsSelected(ctx, network, sample)
 }
@@ -172,15 +183,18 @@ func (s *StakeDAOService) getPoolsSelected(ctx context.Context, network string, 
 	if err != nil {
 		return nil, fmt.Errorf("%w: latest block: %w", ErrRPCUnavailable, err)
 	}
-	if sample != nil && sample.blockNumber != 0 {
-		if sample.blockNumber > toBlock {
-			return nil, ErrInvalidDiagnosticBlock
-		}
-		toBlock = sample.blockNumber
-	}
 	requestedBlock := uint64(0)
 	if sample != nil {
 		requestedBlock = sample.blockNumber
+	}
+	if s.preparation != nil {
+		requestedBlock = s.preparation.BlockNumber
+	}
+	if requestedBlock != 0 {
+		if requestedBlock > toBlock {
+			return nil, ErrInvalidDiagnosticBlock
+		}
+		toBlock = requestedBlock
 	}
 	progress.blockSelection(requestedBlock, toBlock)
 	block := new(big.Int).SetUint64(toBlock)
@@ -264,6 +278,9 @@ func (s *StakeDAOService) getPoolsSelected(ctx context.Context, network string, 
 			return nil, errors.New("no active vaults for the requested gauges in current Controller state; check the gauge addresses")
 		}
 		return nil, errors.New("no current matching vault registrations in the sample window; choose another window of up to 100 blocks")
+	}
+	if s.preparation != nil {
+		return s.finishCalculationPreparation(ctx, response, header)
 	}
 	tokens := make([]common.Address, 0, len(response.Pools)*2)
 	for _, pool := range response.Pools {

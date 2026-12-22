@@ -82,7 +82,7 @@ func (v stakeDAOEngineQuotes) Get(ctx context.Context, key prices.TokenKey) (pri
 	}
 	calculationTime := time.Unix(int64(cycle.snapshot.Timestamp), 0)
 	// Current HTTP quotes must not leak into a requested older calculation.
-	if q.UpdatedAt.After(calculationTime.Add(time.Minute)) {
+	if !v.prices.allowCurrentAPI && q.UpdatedAt.After(calculationTime.Add(time.Minute)) {
 		return prices.Quote{}, false, nil
 	}
 	deadline := q.UpdatedAt.Add(stakeDAOAPIMaxAge)

@@ -39,6 +39,8 @@ func (s *Server) routes(api *Handler) {
 
 	s.e.GET("/reservesStakedao/:network", api.HandleGetStakeDaoReserves)
 	s.e.GET("/reservesStakedao/:network/diagnostics", api.HandleGetStakeDaoDiagnostics)
+	s.e.POST("/reservesStakedao/:network/calculations/prepare", api.HandlePrepareStakeDAOCalculation)
+	s.e.POST("/reservesStakedao/:network/calculations/:calculationId/prices", api.HandleCalculateStakeDAOPrepared)
 	s.e.GET("/reservesStakedao/:network/state", api.HandleGetStakeDaoState)
 	s.e.GET("/reservesStakedao/:network/bold-campaigns", api.HandleGetStakeDaoBOLDCampaigns)
 	s.e.GET("/reservesStakedao/:network/bold-campaigns/auto", api.HandleGetStakeDaoBOLDAutomation)

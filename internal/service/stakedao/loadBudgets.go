@@ -26,6 +26,10 @@ func loadStageContext(ctx context.Context, maximum, reserve time.Duration) (cont
 }
 
 func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, tokens []common.Address, workers int, bounded bool) (*dto.StakeDAOPriceResolution, error) {
+	return s.resolvePoolPricesWithBudget(ctx, block, tokens, workers, bounded, 2*time.Minute, time.Minute)
+}
+
+func (s *StakeDAOService) resolvePoolPricesWithBudget(ctx context.Context, block uint64, tokens []common.Address, workers int, bounded bool, maximum, reserve time.Duration) (*dto.StakeDAOPriceResolution, error) {
 	if s.prices == nil {
 		return nil, nil
 	}
@@ -34,7 +38,7 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 	report := &dto.StakeDAOPriceResolution{Status: "available"}
 	if bounded {
 		var budget time.Duration
-		priceCtx, cancel, budget = loadStageContext(ctx, 2*time.Minute, time.Minute)
+		priceCtx, cancel, budget = loadStageContext(ctx, maximum, reserve)
 		report.BudgetSeconds = budget.Seconds()
 		// Common reward/dependency tokens first. A bounded cold pass then helps
 		// the largest number of pools; pool response order is unaffected.
@@ -110,8 +114,11 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 	}
 	limited := bounded && errors.Is(priceCtx.Err(), context.DeadlineExceeded)
 	var httpErr rpc.HTTPError
+	var rpcFailure error
 	if (!limited || errors.As(priceErr, &httpErr)) && errors.Is(priceErr, prices.ErrPriceRPCUnavailable) {
-		return report, fmt.Errorf("%w: token prices: %w", ErrRPCUnavailable, priceErr)
+		// Preserve per-token evidence for the manual continuation endpoint.
+		// Ordinary callers still receive the same fatal RPC error.
+		rpcFailure = fmt.Errorf("%w: token prices: %w", ErrRPCUnavailable, priceErr)
 	}
 	if report != nil {
 		for _, route := range stakeDAOEMARoutes {
@@ -189,5 +196,5 @@ func (s *StakeDAOService) resolvePoolPrices(ctx context.Context, block uint64, t
 			p.logger.Info("StakeDAO price resolution", "event", "price_resolution_done", "stage", "prices", "status", report.Status, "reason", report.Reason, "tokens_requested", report.Requested, "tokens_available", report.Available, "budget_seconds", report.BudgetSeconds, "elapsed_ms", report.ElapsedMilliseconds)
 		}
 	}
-	return report, nil
+	return report, rpcFailure
 }

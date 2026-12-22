@@ -337,6 +337,188 @@ const docTemplate = `{
                 }
             }
         },
+        "/reservesStakedao/{network}/calculations/prepare": {
+            "post": {
+                "description": "Отдельный ручной тест: читает регистрации, балансы и ставки наград, без поиска USD-цен и торговой истории. Возвращает calculationId для шага 2. Снимок хранится только в памяти 15 минут; после перезапуска повторите шаг 1. Не создаёт фоновых заданий и не требует новых миграций. Без gauges читает весь реестр. Для проверки трёх контрольных пулов передайте их gauge через запятую. Явный block автоматически включает строгие цены.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "StakeDao"
+                ],
+                "summary": "Прочитать данные StakeDAO без расчёта цен (шаг 1)",
+                "operationId": "prepareStakeDAOCalculation",
+                "parameters": [
+                    {
+                        "enum": [
+                            "ethereum"
+                        ],
+                        "type": "string",
+                        "description": "Сеть",
+                        "name": "network",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "1–5 gauge; без параметра весь реестр",
+                        "name": "gauges",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Необязательный десятичный блок; по умолчанию определяется автоматически",
+                        "name": "block",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Только ончейн-цены сохранённого блока, без текущего API",
+                        "name": "strictPrices",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.StakeDAOCalculationResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/reservesStakedao/{network}/calculations/{calculationId}/prices": {
+            "post": {
+                "description": "Передайте calculationId из шага 1. Читает цены и ограниченную торговую историю на сохранённом блоке, использует уже прочитанные балансы и награды. За вызов выбирает до maxPrices корневых цен; этап цен до 60 секунд, история до 20 секунд, запрос до 90 секунд, отдельный RPC до 10 секунд. Повторный вызов продолжает pending/retryable без повторного чтения метаданных. До трёх попыток временных ошибок. status=complete означает окончание обработки, не поддержку всех APR/APY. strictPrices=false допускает свежие текущие API-котировки с собственным timestamp. Старый общий метод не изменён на этот режим.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "StakeDao"
+                ],
+                "summary": "Рассчитать цены LP и доходность StakeDAO (шаг 2, можно повторять)",
+                "operationId": "calculateStakeDAOPrepared",
+                "parameters": [
+                    {
+                        "enum": [
+                            "ethereum"
+                        ],
+                        "type": "string",
+                        "description": "Сеть",
+                        "name": "network",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "calculationId из шага 1",
+                        "name": "calculationId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maximum": 32,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 8,
+                        "description": "Максимум корневых цен за вызов, 1–32",
+                        "name": "maxPrices",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.StakeDAOCalculationResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/reservesStakedao/{network}/diagnostics": {
             "get": {
                 "description": "Стандартные 2/5 пулов или произвольные 1–5 gauge, без истории регистраций. Исторический BOLD-компонент читается из готовых результатов отдельно от текущего APR. weethFeeDays включает swaps и LP mint/burn weETH/WETH из Postgres/RPC: snapshot APR и historical с оценочными APR/APY, точным порядком изменения LP supply и сверкой по состояниям (до 17 базовых и 4 дополнительных срезов). historical.liquidity содержит блоки, транзакции и позиции mint/burn, а также состояния до/после двух крупнейших операций. yieldBreakdown.trading.estimate содержит оценку; подтверждённая apy остаётся null. poolReads показывает статистику чтений выбранных пулов. priceResolution.tokens показывает результат маршрута каждой запрошенной цены, включая причину отказа EMA/оракула. 5 RPC/с, 300 попыток.",
@@ -523,6 +705,41 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "dto.APIPriceCheck": {
+            "type": "object",
+            "properties": {
+                "ageSeconds": {
+                    "type": "integer"
+                },
+                "freshnessStatus": {
+                    "type": "string"
+                },
+                "maxAgeSeconds": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "usd": {
+                    "type": "string"
+                },
+                "validUntil": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.ConvexPlacement": {
             "type": "object",
             "properties": {
@@ -605,6 +822,161 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.EMAAnchor": {
+            "type": "object",
+            "properties": {
+                "ageSeconds": {
+                    "type": "integer"
+                },
+                "decimals": {
+                    "type": "integer"
+                },
+                "feed": {
+                    "type": "string"
+                },
+                "maxAgeSeconds": {
+                    "type": "integer"
+                },
+                "roundId": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "integer"
+                },
+                "usd": {
+                    "type": "string"
+                },
+                "validUntil": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.EMARouteDiagnostic": {
+            "type": "object",
+            "properties": {
+                "ageReferenceTimestamp": {
+                    "type": "integer"
+                },
+                "anchor": {
+                    "$ref": "#/definitions/dto.EMAAnchor"
+                },
+                "blockNumber": {
+                    "type": "integer"
+                },
+                "cacheHit": {
+                    "type": "boolean"
+                },
+                "codeVerified": {
+                    "type": "boolean"
+                },
+                "emaRaw": {
+                    "type": "string"
+                },
+                "failedContract": {
+                    "type": "string"
+                },
+                "failedMethod": {
+                    "type": "string"
+                },
+                "formula": {
+                    "type": "string"
+                },
+                "httpStatus": {
+                    "type": "integer"
+                },
+                "maxObservationAgeSeconds": {
+                    "type": "integer"
+                },
+                "minimumSideUsd": {
+                    "type": "string"
+                },
+                "normalization": {
+                    "type": "string"
+                },
+                "observationAgeSeconds": {
+                    "type": "integer"
+                },
+                "observationTimestamp": {
+                    "type": "integer"
+                },
+                "pool": {
+                    "type": "string"
+                },
+                "rates": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "requestedBlockNumber": {
+                    "type": "integer"
+                },
+                "rpcCode": {
+                    "type": "integer"
+                },
+                "sides": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.EMASide"
+                    }
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "usd": {
+                    "type": "string"
+                },
+                "validUntil": {
+                    "type": "string"
+                },
+                "windowSeconds": {
+                    "type": "integer"
+                }
+            }
+        },
+        "dto.EMASide": {
+            "type": "object",
+            "properties": {
+                "balanceRaw": {
+                    "type": "string"
+                },
+                "decimals": {
+                    "type": "integer"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "valueUsd": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.FeeEstimateStorage": {
+            "type": "object",
+            "properties": {
+                "backend": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.FeeLogFailure": {
             "type": "object",
             "properties": {
@@ -657,6 +1029,9 @@ const docTemplate = `{
         "dto.PriceDiagnostic": {
             "type": "object",
             "properties": {
+                "ageSeconds": {
+                    "type": "integer"
+                },
                 "blockNumber": {
                     "type": "integer"
                 },
@@ -665,6 +1040,12 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "freshnessStatus": {
+                    "type": "string"
+                },
+                "maxAgeSeconds": {
+                    "type": "integer"
                 },
                 "source": {
                     "type": "string"
@@ -897,6 +1278,141 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "surplusAssets": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.StakeDAOCalculationProgress": {
+            "type": "object",
+            "properties": {
+                "availablePrices": {
+                    "type": "integer"
+                },
+                "pendingHistory": {
+                    "type": "integer"
+                },
+                "pendingPrices": {
+                    "type": "integer"
+                },
+                "retryablePrices": {
+                    "type": "integer"
+                },
+                "totalPrices": {
+                    "type": "integer"
+                },
+                "unavailablePrices": {
+                    "type": "integer"
+                }
+            }
+        },
+        "dto.StakeDAOCalculationResponse": {
+            "type": "object",
+            "properties": {
+                "blockHash": {
+                    "type": "string"
+                },
+                "blockNumber": {
+                    "type": "integer"
+                },
+                "blockTimestamp": {
+                    "type": "integer"
+                },
+                "calculationId": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "errors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.StakeDAOPoolError"
+                    }
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "lastStep": {
+                    "$ref": "#/definitions/dto.StakeDAOPriceResolution"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "poolReads": {
+                    "$ref": "#/definitions/dto.StakeDAOPoolReads"
+                },
+                "pools": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.StakeDAOPool"
+                    }
+                },
+                "priceResolution": {
+                    "$ref": "#/definitions/dto.StakeDAOPriceResolution"
+                },
+                "priceTasks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.StakeDAOCalculationTask"
+                    }
+                },
+                "progress": {
+                    "$ref": "#/definitions/dto.StakeDAOCalculationProgress"
+                },
+                "requestedBlockNumber": {
+                    "type": "integer"
+                },
+                "rpcAttempts": {
+                    "type": "integer"
+                },
+                "stage": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "storage": {
+                    "type": "string"
+                },
+                "strictPrices": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "dto.StakeDAOCalculationTask": {
+            "type": "object",
+            "properties": {
+                "attempts": {
+                    "type": "integer"
+                },
+                "blockNumber": {
+                    "type": "integer"
+                },
+                "contract": {
+                    "type": "string"
+                },
+                "elapsedMilliseconds": {
+                    "type": "integer"
+                },
+                "httpStatus": {
+                    "type": "integer"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "route": {
+                    "type": "string"
+                },
+                "rpcCode": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "token": {
                     "type": "string"
                 }
             }
@@ -1364,11 +1880,23 @@ const docTemplate = `{
         "dto.StakeDAOPriceResolution": {
             "type": "object",
             "properties": {
+                "apiPrices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.APIPriceCheck"
+                    }
+                },
                 "budgetSeconds": {
                     "type": "number"
                 },
                 "elapsedMilliseconds": {
                     "type": "integer"
+                },
+                "emaRoutes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.EMARouteDiagnostic"
+                    }
                 },
                 "reason": {
                     "type": "string"
@@ -1754,6 +2282,9 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                },
+                "storage": {
+                    "$ref": "#/definitions/dto.FeeEstimateStorage"
                 },
                 "windowDays": {
                     "type": "integer"

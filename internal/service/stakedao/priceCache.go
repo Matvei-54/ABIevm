@@ -33,7 +33,10 @@ type stakeDAOPrices struct {
 	source     stakeDAOContractPriceSource
 	ema        *stakeDAOEMAStore
 	strict     bool
-	now        func() time.Time
+	// Only the opt-in manual current-price mode may accept an API observation
+	// later than the preparation block. Its original timestamp stays public.
+	allowCurrentAPI bool
+	now             func() time.Time
 }
 
 func newStakeDAOPrices(base prices.Provider) *stakeDAOPrices {

@@ -1,4 +1,27 @@
 definitions:
+  dto.APIPriceCheck:
+    properties:
+      ageSeconds:
+        type: integer
+      freshnessStatus:
+        type: string
+      maxAgeSeconds:
+        type: integer
+      reason:
+        type: string
+      source:
+        type: string
+      status:
+        type: string
+      token:
+        type: string
+      updatedAt:
+        type: string
+      usd:
+        type: string
+      validUntil:
+        type: string
+    type: object
   dto.ConvexPlacement:
     properties:
       address:
@@ -54,6 +77,108 @@ definitions:
       token:
         type: string
     type: object
+  dto.EMAAnchor:
+    properties:
+      ageSeconds:
+        type: integer
+      decimals:
+        type: integer
+      feed:
+        type: string
+      maxAgeSeconds:
+        type: integer
+      roundId:
+        type: string
+      token:
+        type: string
+      updatedAt:
+        type: integer
+      usd:
+        type: string
+      validUntil:
+        type: string
+    type: object
+  dto.EMARouteDiagnostic:
+    properties:
+      ageReferenceTimestamp:
+        type: integer
+      anchor:
+        $ref: '#/definitions/dto.EMAAnchor'
+      blockNumber:
+        type: integer
+      cacheHit:
+        type: boolean
+      codeVerified:
+        type: boolean
+      emaRaw:
+        type: string
+      failedContract:
+        type: string
+      failedMethod:
+        type: string
+      formula:
+        type: string
+      httpStatus:
+        type: integer
+      maxObservationAgeSeconds:
+        type: integer
+      minimumSideUsd:
+        type: string
+      normalization:
+        type: string
+      observationAgeSeconds:
+        type: integer
+      observationTimestamp:
+        type: integer
+      pool:
+        type: string
+      rates:
+        items:
+          type: string
+        type: array
+      reason:
+        type: string
+      requestedBlockNumber:
+        type: integer
+      rpcCode:
+        type: integer
+      sides:
+        items:
+          $ref: '#/definitions/dto.EMASide'
+        type: array
+      source:
+        type: string
+      status:
+        type: string
+      token:
+        type: string
+      usd:
+        type: string
+      validUntil:
+        type: string
+      windowSeconds:
+        type: integer
+    type: object
+  dto.EMASide:
+    properties:
+      balanceRaw:
+        type: string
+      decimals:
+        type: integer
+      token:
+        type: string
+      valueUsd:
+        type: string
+    type: object
+  dto.FeeEstimateStorage:
+    properties:
+      backend:
+        type: string
+      reason:
+        type: string
+      status:
+        type: string
+    type: object
   dto.FeeLogFailure:
     properties:
       fromBlock:
@@ -88,12 +213,18 @@ definitions:
     type: object
   dto.PriceDiagnostic:
     properties:
+      ageSeconds:
+        type: integer
       blockNumber:
         type: integer
       components:
         items:
           type: string
         type: array
+      freshnessStatus:
+        type: string
+      maxAgeSeconds:
+        type: integer
       source:
         type: string
       sourceContract:
@@ -248,6 +379,95 @@ definitions:
         description: covered, surplus, deficit, unverified
         type: string
       surplusAssets:
+        type: string
+    type: object
+  dto.StakeDAOCalculationProgress:
+    properties:
+      availablePrices:
+        type: integer
+      pendingHistory:
+        type: integer
+      pendingPrices:
+        type: integer
+      retryablePrices:
+        type: integer
+      totalPrices:
+        type: integer
+      unavailablePrices:
+        type: integer
+    type: object
+  dto.StakeDAOCalculationResponse:
+    properties:
+      blockHash:
+        type: string
+      blockNumber:
+        type: integer
+      blockTimestamp:
+        type: integer
+      calculationId:
+        type: string
+      createdAt:
+        type: string
+      errors:
+        items:
+          $ref: '#/definitions/dto.StakeDAOPoolError'
+        type: array
+      expiresAt:
+        type: string
+      lastStep:
+        $ref: '#/definitions/dto.StakeDAOPriceResolution'
+      network:
+        type: string
+      poolReads:
+        $ref: '#/definitions/dto.StakeDAOPoolReads'
+      pools:
+        items:
+          $ref: '#/definitions/dto.StakeDAOPool'
+        type: array
+      priceResolution:
+        $ref: '#/definitions/dto.StakeDAOPriceResolution'
+      priceTasks:
+        items:
+          $ref: '#/definitions/dto.StakeDAOCalculationTask'
+        type: array
+      progress:
+        $ref: '#/definitions/dto.StakeDAOCalculationProgress'
+      requestedBlockNumber:
+        type: integer
+      rpcAttempts:
+        type: integer
+      stage:
+        type: string
+      status:
+        type: string
+      storage:
+        type: string
+      strictPrices:
+        type: boolean
+    type: object
+  dto.StakeDAOCalculationTask:
+    properties:
+      attempts:
+        type: integer
+      blockNumber:
+        type: integer
+      contract:
+        type: string
+      elapsedMilliseconds:
+        type: integer
+      httpStatus:
+        type: integer
+      method:
+        type: string
+      reason:
+        type: string
+      route:
+        type: string
+      rpcCode:
+        type: integer
+      status:
+        type: string
+      token:
         type: string
     type: object
   dto.StakeDAOGaugeReward:
@@ -556,10 +776,18 @@ definitions:
     type: object
   dto.StakeDAOPriceResolution:
     properties:
+      apiPrices:
+        items:
+          $ref: '#/definitions/dto.APIPriceCheck'
+        type: array
       budgetSeconds:
         type: number
       elapsedMilliseconds:
         type: integer
+      emaRoutes:
+        items:
+          $ref: '#/definitions/dto.EMARouteDiagnostic'
+        type: array
       reason:
         type: string
       status:
@@ -815,6 +1043,8 @@ definitions:
         type: integer
       status:
         type: string
+      storage:
+        $ref: '#/definitions/dto.FeeEstimateStorage'
       windowDays:
         type: integer
     type: object
@@ -1473,6 +1703,141 @@ paths:
             $ref: '#/definitions/stakedao.BOLDAutoReport'
       summary: Автоматический поиск завершённых BOLD/USDC кампаний и исторический
         APR
+      tags:
+      - StakeDao
+  /reservesStakedao/{network}/calculations/{calculationId}/prices:
+    post:
+      description: Передайте calculationId из шага 1. Читает цены и ограниченную торговую
+        историю на сохранённом блоке, использует уже прочитанные балансы и награды.
+        За вызов выбирает до maxPrices корневых цен; этап цен до 60 секунд, история
+        до 20 секунд, запрос до 90 секунд, отдельный RPC до 10 секунд. Повторный вызов
+        продолжает pending/retryable без повторного чтения метаданных. До трёх попыток
+        временных ошибок. status=complete означает окончание обработки, не поддержку
+        всех APR/APY. strictPrices=false допускает свежие текущие API-котировки с
+        собственным timestamp. Старый общий метод не изменён на этот режим.
+      operationId: calculateStakeDAOPrepared
+      parameters:
+      - description: Сеть
+        enum:
+        - ethereum
+        in: path
+        name: network
+        required: true
+        type: string
+      - description: calculationId из шага 1
+        in: path
+        name: calculationId
+        required: true
+        type: string
+      - default: 8
+        description: Максимум корневых цен за вызов, 1–32
+        in: query
+        maximum: 32
+        minimum: 1
+        name: maxPrices
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.StakeDAOCalculationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "504":
+          description: Gateway Timeout
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Рассчитать цены LP и доходность StakeDAO (шаг 2, можно повторять)
+      tags:
+      - StakeDao
+  /reservesStakedao/{network}/calculations/prepare:
+    post:
+      description: 'Отдельный ручной тест: читает регистрации, балансы и ставки наград,
+        без поиска USD-цен и торговой истории. Возвращает calculationId для шага 2.
+        Снимок хранится только в памяти 15 минут; после перезапуска повторите шаг
+        1. Не создаёт фоновых заданий и не требует новых миграций. Без gauges читает
+        весь реестр. Для проверки трёх контрольных пулов передайте их gauge через
+        запятую. Явный block автоматически включает строгие цены.'
+      operationId: prepareStakeDAOCalculation
+      parameters:
+      - description: Сеть
+        enum:
+        - ethereum
+        in: path
+        name: network
+        required: true
+        type: string
+      - description: 1–5 gauge; без параметра весь реестр
+        in: query
+        name: gauges
+        type: string
+      - description: Необязательный десятичный блок; по умолчанию определяется автоматически
+        in: query
+        name: block
+        type: string
+      - default: false
+        description: Только ончейн-цены сохранённого блока, без текущего API
+        in: query
+        name: strictPrices
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.StakeDAOCalculationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "504":
+          description: Gateway Timeout
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Прочитать данные StakeDAO без расчёта цен (шаг 1)
       tags:
       - StakeDao
   /reservesStakedao/{network}/diagnostics:
