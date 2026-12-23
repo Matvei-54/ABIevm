@@ -1,0 +1,212 @@
+{
+  "scope": "read_only_research_no_runtime_or_freshness_policy_change",
+  "checkedAt": "2026-12-23T15:09:17.685017+00:00",
+  "pool": "0xefc6516323fbd28e80b85a497b65a86243a54b3e",
+  "sources": {
+    "etherscan": "https://etherscan.io/address/0xefc6516323fbd28e80b85a497b65a86243a54b3e#code",
+    "etherscanVerificationLabel": "Similar Match",
+    "etherscanSimilarContract": "0xDCc91f930b42619377C200BA05b7513f2958b202",
+    "github": "https://github.com/curvefi/stableswap-ng/blob/3332cd44656ec64b3c048885e1dd71955254b262/contracts/main/CurveStableSwapNG.vy",
+    "sourceNormalizedSHA256": "d918180157ec9eb31c9c0d225cb225a8531cf8ace7f182f534e0db507ff10e82",
+    "sourceMatchesAfterTrimmingEdgeWhitespace": true,
+    "compiler": "vyper:0.3.10",
+    "independentCompilerBytecodeReproduction": false
+  },
+  "currentRuntime": {
+    "rpc": "https://ethereum-rpc.publicnode.com",
+    "blockTag": "latest",
+    "bytes": 23635,
+    "SHA256": "6a6461583dacab2ee447dc1bff3f16f73a2ecb4e731b9d73b6a81dd4c74e8f73",
+    "equalsEtherscanDisplayedRuntime": true,
+    "historicalGetCodeAttempt": {
+      "block": 26693471,
+      "httpStatus": 403,
+      "verified": false
+    }
+  },
+  "userInput": {
+    "fileName": "responseMethod2_1798037407063.json",
+    "diagnostic": {
+      "status": "complete",
+      "scope": "read_only_clock_and_oracle_values",
+      "originalRouteReason": "ema_observation_invalid_or_stale",
+      "pool": "0xefc6516323fbd28e80b85a497b65a86243a54b3e",
+      "token": "0x6440f144b7e50d6a8439336510312d2f54beb01d",
+      "blockNumber": 26693471,
+      "blockHash": "0xa3c4f392e11db3a697c3666169e4110a57d952561f0c4d3d68696cccf44c0031",
+      "blockTimestamp": 1798033523,
+      "readAt": "2026-12-23T14:49:56.9666769Z",
+      "cacheHit": false,
+      "readAttempt": 1,
+      "maxReadAttempts": 3,
+      "timestampEncoding": "price_timestamp_in_lower_128_bits",
+      "maLastTimeRaw": "611835407543128886535545014621047470362662249991",
+      "priceTimestampRaw": "1798022663",
+      "upper128BitsRaw": "1798022663",
+      "observationTimestamp": 1798022663,
+      "ageSeconds": 10860,
+      "maxAgeSeconds": 7200,
+      "clockStatus": "rejected",
+      "reason": "observation_too_old",
+      "maExpTimeRaw": "866",
+      "windowSeconds": 866,
+      "windowStatus": "valid",
+      "priceOracleRaw": "986352315283895327",
+      "oracleStatus": "positive",
+      "reads": [
+        {
+          "method": "ma_last_time",
+          "status": "available"
+        },
+        {
+          "method": "ma_exp_time",
+          "status": "available"
+        },
+        {
+          "method": "price_oracle(0)",
+          "status": "available"
+        }
+      ]
+    }
+  },
+  "publicRPCSnapshot": {
+    "blockNumber": 26693471,
+    "blockHash": "0xa3c4f392e11db3a697c3666169e4110a57d952561f0c4d3d68696cccf44c0031",
+    "timestamp": 1798033523
+  },
+  "eventScan": {
+    "rpc": "https://ethereum-rpc.publicnode.com",
+    "fromBlock": 26692472,
+    "toBlock": 26693471,
+    "inclusive": true,
+    "counts": {
+      "TokenExchange": 2,
+      "Transfer": 5,
+      "Approval": 5
+    },
+    "events": [
+      {
+        "event": "TokenExchange",
+        "blockNumber": 26692574,
+        "blockHash": "0x4aaf37fd3e04ed06770581fee0ab0fee112b8cb7647fbbfe8d8ca47c3e789085",
+        "transactionHash": "0x75480b212a959a3d92087f6c06292f5072ee6da8fafe91e42ffba65a90191b80",
+        "logIndex": 976,
+        "removed": false
+      },
+      {
+        "event": "TokenExchange",
+        "blockNumber": 26692574,
+        "blockHash": "0x4aaf37fd3e04ed06770581fee0ab0fee112b8cb7647fbbfe8d8ca47c3e789085",
+        "transactionHash": "0x75480b212a959a3d92087f6c06292f5072ee6da8fafe91e42ffba65a90191b80",
+        "logIndex": 998,
+        "removed": false
+      },
+      {
+        "event": "Transfer",
+        "blockNumber": 26692909,
+        "blockHash": "0x1062cb5720c32fc61d207b55cac9ef28c2bd04edafcd0e94ddf57be346691f13",
+        "transactionHash": "0x582e699b4a9d858820bc5c70de51604392ae8317c9bce10dcfcd7b854ba979ff",
+        "logIndex": 243,
+        "removed": false
+      },
+      {
+        "event": "Transfer",
+        "blockNumber": 26692909,
+        "blockHash": "0x1062cb5720c32fc61d207b55cac9ef28c2bd04edafcd0e94ddf57be346691f13",
+        "transactionHash": "0x582e699b4a9d858820bc5c70de51604392ae8317c9bce10dcfcd7b854ba979ff",
+        "logIndex": 246,
+        "removed": false
+      },
+      {
+        "event": "Transfer",
+        "blockNumber": 26692909,
+        "blockHash": "0x1062cb5720c32fc61d207b55cac9ef28c2bd04edafcd0e94ddf57be346691f13",
+        "transactionHash": "0x582e699b4a9d858820bc5c70de51604392ae8317c9bce10dcfcd7b854ba979ff",
+        "logIndex": 247,
+        "removed": false
+      },
+      {
+        "event": "Approval",
+        "blockNumber": 26692928,
+        "blockHash": "0x410b73693246da260cbd77013eb5cdba741d7240c85e48430c38adb0bfb52bdc",
+        "transactionHash": "0xd7b734a541232b33b90c10bc0b9d0d0b5ab44243d6ee8feca5d0aa1a716cff01",
+        "logIndex": 1319,
+        "removed": false
+      },
+      {
+        "event": "Approval",
+        "blockNumber": 26692930,
+        "blockHash": "0x343541bbd8e7e698e9de867e254a8d7c830f37559f2b01f5df42a971fb625171",
+        "transactionHash": "0x333d32bf461b6cfa70f2b6872a55e2b77b676d1617897881c85ee7853b5ef536",
+        "logIndex": 27,
+        "removed": false
+      },
+      {
+        "event": "Transfer",
+        "blockNumber": 26692931,
+        "blockHash": "0x8b436c6fa3e972e7f60230aa091d6af350a0c68d3e960a9df99a8533f10d2903",
+        "transactionHash": "0x0858835f82bd5909c6c6efe40f056029b844eca1c5babed6d6fb583f07f53efe",
+        "logIndex": 43,
+        "removed": false
+      },
+      {
+        "event": "Approval",
+        "blockNumber": 26692931,
+        "blockHash": "0x8b436c6fa3e972e7f60230aa091d6af350a0c68d3e960a9df99a8533f10d2903",
+        "transactionHash": "0x0858835f82bd5909c6c6efe40f056029b844eca1c5babed6d6fb583f07f53efe",
+        "logIndex": 44,
+        "removed": false
+      },
+      {
+        "event": "Approval",
+        "blockNumber": 26692931,
+        "blockHash": "0x8b436c6fa3e972e7f60230aa091d6af350a0c68d3e960a9df99a8533f10d2903",
+        "transactionHash": "0x0858835f82bd5909c6c6efe40f056029b844eca1c5babed6d6fb583f07f53efe",
+        "logIndex": 45,
+        "removed": false
+      },
+      {
+        "event": "Transfer",
+        "blockNumber": 26692931,
+        "blockHash": "0x8b436c6fa3e972e7f60230aa091d6af350a0c68d3e960a9df99a8533f10d2903",
+        "transactionHash": "0x0858835f82bd5909c6c6efe40f056029b844eca1c5babed6d6fb583f07f53efe",
+        "logIndex": 47,
+        "removed": false
+      },
+      {
+        "event": "Approval",
+        "blockNumber": 26692931,
+        "blockHash": "0x8b436c6fa3e972e7f60230aa091d6af350a0c68d3e960a9df99a8533f10d2903",
+        "transactionHash": "0x0858835f82bd5909c6c6efe40f056029b844eca1c5babed6d6fb583f07f53efe",
+        "logIndex": 48,
+        "removed": false
+      }
+    ]
+  },
+  "lastOracleUpdatingOperation": {
+    "header": {
+      "blockNumber": 26692574,
+      "blockHash": "0x4aaf37fd3e04ed06770581fee0ab0fee112b8cb7647fbbfe8d8ca47c3e789085",
+      "timestamp": 1798022663
+    },
+    "events": "two TokenExchange logs, indices 976 and 998, in the same transaction",
+    "transaction": "0x75480b212a959a3d92087f6c06292f5072ee6da8fafe91e42ffba65a90191b80",
+    "timestampEqualsUserObservation": true,
+    "afterThisBlockOnlyTransferAndApprovalEventsInScannedRange": true,
+    "externalExchangeVariantNotDecoded": true
+  },
+  "oracleEvaluation": {
+    "formula": "last_state_price*(1-exp(-elapsed/ma_exp_time)) + stored_ema*exp(-elapsed/ma_exp_time)",
+    "elapsedSeconds": 10860,
+    "maExpTimeSeconds": 866,
+    "approximateStoredEMAWeight": 3.579040878828434e-06,
+    "approximateLastStatePriceWeight": 0.9999964209591212,
+    "approximateHalfLifeSeconds": 600.2654583649127,
+    "exactEVMIntegerReplayPerformed": false,
+    "missingForExactUserSnapshotReplay": [
+      "last_price(0)",
+      "ema_price(0)"
+    ]
+  },
+  "policyConclusion": "The 7200-second rejection belongs to the application. price_oracle evaluates an EMA using the selected block timestamp, but does not refresh storage or produce a new market observation."
+}
