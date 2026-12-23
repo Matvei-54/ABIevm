@@ -53,16 +53,18 @@ type CalculationOptions struct {
 }
 
 type calculation struct {
-	mu               sync.Mutex
-	network          string
-	created, expires time.Time
-	header           *types.Header
-	raw              *dto.StakeDAOPoolsResponse
-	prices           *stakeDAOPrices
-	tasks            []dto.StakeDAOCalculationTask
-	history          map[int]dto.StakeDAOTradingYield
-	historyAttempts  map[int]int
-	evidence         *dto.StakeDAOPriceResolution
+	mu                sync.Mutex
+	network           string
+	created, expires  time.Time
+	header            *types.Header
+	raw               *dto.StakeDAOPoolsResponse
+	prices            *stakeDAOPrices
+	tasks             []dto.StakeDAOCalculationTask
+	history           map[int]dto.StakeDAOTradingYield
+	historyAttempts   map[int]int
+	evidence          *dto.StakeDAOPriceResolution
+	boldPrice         *dto.BOLDPriceDiagnostic
+	boldPriceAttempts int
 }
 
 type calculationCache struct {
@@ -294,6 +296,7 @@ func (s *StakeDAOService) CalculatePreparedPools(ctx context.Context, network, i
 	if err != nil {
 		return nil, err
 	}
+	boldPrice, boldPriceAttempts := worker.calculationBOLDPriceDiagnostic(ctx, e, tasks)
 	progress.setStage("trading_history")
 	history := make(map[int]dto.StakeDAOTradingYield, len(e.history))
 	attempts := make(map[int]int, len(e.historyAttempts))
@@ -342,6 +345,9 @@ func (s *StakeDAOService) CalculatePreparedPools(ctx context.Context, network, i
 		// Quote evidence contains original provider timestamps and expiry. It
 		// performs cache reads only; no extra reward-route/metadata diagnostics.
 		worker.addCachedPriceDiagnostics(ctx, p)
+		if boldPrice != nil && isBOLDPricePool(*p) {
+			p.Diagnostics.BOLDPrice = boldPrice
+		}
 	}
 	// A quote can expire while the separately bounded history stage runs.
 	// Valuation has just checked the cache again; keep queue evidence consistent.
@@ -382,6 +388,7 @@ func (s *StakeDAOService) CalculatePreparedPools(ctx context.Context, network, i
 	}
 	e.tasks, e.history, e.historyAttempts = tasks, history, attempts
 	e.evidence = response.PriceResolution
+	e.boldPrice, e.boldPriceAttempts = boldPrice, boldPriceAttempts
 	return e.response(id, "valued", response, last)
 }
 

@@ -740,6 +740,118 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.BOLDPriceDiagnostic": {
+            "type": "object",
+            "properties": {
+                "ageSeconds": {
+                    "type": "integer"
+                },
+                "blockHash": {
+                    "type": "string"
+                },
+                "blockNumber": {
+                    "type": "integer"
+                },
+                "blockTimestamp": {
+                    "type": "integer"
+                },
+                "cacheHit": {
+                    "type": "boolean"
+                },
+                "clockStatus": {
+                    "type": "string"
+                },
+                "maExpTimeRaw": {
+                    "type": "string"
+                },
+                "maLastTimeRaw": {
+                    "type": "string"
+                },
+                "maxAgeSeconds": {
+                    "type": "integer"
+                },
+                "maxReadAttempts": {
+                    "type": "integer"
+                },
+                "observationTimestamp": {
+                    "type": "integer"
+                },
+                "oracleStatus": {
+                    "type": "string"
+                },
+                "originalRouteReason": {
+                    "type": "string"
+                },
+                "pool": {
+                    "type": "string"
+                },
+                "priceOracleRaw": {
+                    "type": "string"
+                },
+                "priceTimestampRaw": {
+                    "type": "string"
+                },
+                "readAt": {
+                    "type": "string"
+                },
+                "readAttempt": {
+                    "type": "integer"
+                },
+                "reads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.BOLDPriceRead"
+                    }
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "scope": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "timestampEncoding": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "upper128BitsRaw": {
+                    "type": "string"
+                },
+                "windowReason": {
+                    "type": "string"
+                },
+                "windowSeconds": {
+                    "type": "integer"
+                },
+                "windowStatus": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.BOLDPriceRead": {
+            "type": "object",
+            "properties": {
+                "httpStatus": {
+                    "type": "integer"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "rpcCode": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.ConvexPlacement": {
             "type": "object",
             "properties": {
@@ -1648,6 +1760,9 @@ const docTemplate = `{
         "dto.StakeDAOPoolDiagnostics": {
             "type": "object",
             "properties": {
+                "boldPrice": {
+                    "$ref": "#/definitions/dto.BOLDPriceDiagnostic"
+                },
                 "convex": {
                     "$ref": "#/definitions/dto.ConvexRateDiagnostic"
                 },
