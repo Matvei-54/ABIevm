@@ -53,18 +53,20 @@ type CalculationOptions struct {
 }
 
 type calculation struct {
-	mu                sync.Mutex
-	network           string
-	created, expires  time.Time
-	header            *types.Header
-	raw               *dto.StakeDAOPoolsResponse
-	prices            *stakeDAOPrices
-	tasks             []dto.StakeDAOCalculationTask
-	history           map[int]dto.StakeDAOTradingYield
-	historyAttempts   map[int]int
-	evidence          *dto.StakeDAOPriceResolution
-	boldPrice         *dto.BOLDPriceDiagnostic
-	boldPriceAttempts int
+	mu                       sync.Mutex
+	network                  string
+	created, expires         time.Time
+	header                   *types.Header
+	raw                      *dto.StakeDAOPoolsResponse
+	prices                   *stakeDAOPrices
+	tasks                    []dto.StakeDAOCalculationTask
+	history                  map[int]dto.StakeDAOTradingYield
+	historyAttempts          map[int]int
+	evidence                 *dto.StakeDAOPriceResolution
+	boldPrice                *dto.BOLDPriceDiagnostic
+	boldPriceAttempts        int
+	boldConfirmation         *boldConfirmationResult
+	boldConfirmationAttempts int
 }
 
 type calculationCache struct {
@@ -297,6 +299,66 @@ func (s *StakeDAOService) CalculatePreparedPools(ctx context.Context, network, i
 		return nil, err
 	}
 	boldPrice, boldPriceAttempts := worker.calculationBOLDPriceDiagnostic(ctx, e, tasks)
+	confirmation := worker.applyBOLDConfirmation(ctx, e, tasks)
+	if confirmation != nil && confirmation.d.Status == "confirmed" {
+		var roots []common.Address
+		for i := range tasks {
+			t := &tasks[i]
+			if t.Token == boldRouteToken {
+				if _, priceErr := e.prices.GetTokenQuote(ctx, t.Token, config.chainID); priceErr == nil {
+					t.Status, t.Reason, t.Route = "available", "", boldConfirmedSource
+					t.Contract, t.Method, t.HTTPStatus, t.RPCCode = common.Address{}, "", 0, 0
+				}
+			} else if t.Token == boldYieldAsset && t.Status != "available" && t.Attempts < calculationMaxAttempts &&
+				(t.Reason == boldClockRouteRejection || t.Status == "pending" || t.Status == "retryable") {
+				roots = append(roots, t.Token)
+			} else if t.Contract == boldYieldAsset && t.Reason == boldClockRouteRejection {
+				t.Status = "pending" // Other LPs may share the newly priced BOLD dependency.
+			}
+		}
+		if len(roots) > 0 {
+			extra, refreshErr := worker.resolvePoolPricesWithBudget(ctx, e.raw.BlockNumber, roots, 1, true, 8*time.Second, 10*time.Second)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if refreshErr != nil && !errors.Is(refreshErr, ErrRPCUnavailable) {
+				return nil, refreshErr
+			}
+			if extra != nil {
+				for _, v := range extra.Tokens {
+					for i := range tasks {
+						if tasks[i].Token == v.Token {
+							tasks[i].Resolution = v
+							tasks[i].Attempts++
+							switch {
+							case v.Status == "available" || v.Status == "cache_hit":
+								tasks[i].Status = "available"
+							case calculationRetryable(v):
+								tasks[i].Status = "retryable"
+								if tasks[i].Attempts >= calculationMaxAttempts {
+									tasks[i].Status, tasks[i].Reason = "unavailable", "retry_limit_reached:"+v.Reason
+								}
+							case v.Status == "not_started":
+								tasks[i].Status = "pending"
+							default:
+								tasks[i].Status = "unavailable"
+							}
+						}
+					}
+				}
+			}
+			last = mergeBOLDConfirmationStep(last, extra, tasks)
+		}
+		// Also update evidence when BOLD was the only failed root and no LP
+		// refresh was needed in this request.
+		last = mergeBOLDConfirmationStep(last, nil, tasks)
+	} else if confirmation != nil && confirmation.d.Retryable && e.boldConfirmationAttempts < calculationMaxAttempts {
+		for i := range tasks {
+			if tasks[i].Contract == boldYieldAsset && tasks[i].Reason == boldClockRouteRejection {
+				tasks[i].Status = "retryable"
+			}
+		}
+	}
 	progress.setStage("trading_history")
 	history := make(map[int]dto.StakeDAOTradingYield, len(e.history))
 	attempts := make(map[int]int, len(e.historyAttempts))
@@ -347,6 +409,9 @@ func (s *StakeDAOService) CalculatePreparedPools(ctx context.Context, network, i
 		worker.addCachedPriceDiagnostics(ctx, p)
 		if boldPrice != nil && isBOLDPricePool(*p) {
 			p.Diagnostics.BOLDPrice = boldPrice
+		}
+		if confirmation != nil && isBOLDPricePool(*p) {
+			p.Diagnostics.BOLDConfirmation = &confirmation.d
 		}
 	}
 	// A quote can expire while the separately bounded history stage runs.

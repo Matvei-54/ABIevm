@@ -729,6 +729,242 @@
                 }
             }
         },
+        "dto.BOLDConfirmation": {
+            "type": "object",
+            "properties": {
+                "activityBuckets": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "attempt": {
+                    "type": "integer"
+                },
+                "blockHash": {
+                    "type": "string"
+                },
+                "blockNumber": {
+                    "type": "integer"
+                },
+                "blockTimestamp": {
+                    "type": "integer"
+                },
+                "cacheHit": {
+                    "type": "boolean"
+                },
+                "confirmationMethod": {
+                    "type": "string"
+                },
+                "curveEmaRaw": {
+                    "type": "string"
+                },
+                "curveObservationAgeSeconds": {
+                    "type": "integer"
+                },
+                "curveObservationTimestamp": {
+                    "type": "integer"
+                },
+                "curvePool": {
+                    "type": "string"
+                },
+                "curveUsdcPerBold": {
+                    "type": "string"
+                },
+                "depth": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.BOLDConfirmationDepth"
+                    }
+                },
+                "deviationPercent": {
+                    "type": "string"
+                },
+                "factory": {
+                    "type": "string"
+                },
+                "failedBlock": {
+                    "type": "integer"
+                },
+                "failedContract": {
+                    "type": "string"
+                },
+                "failedMethod": {
+                    "type": "string"
+                },
+                "httpStatus": {
+                    "type": "integer"
+                },
+                "lastSwapTimestamp": {
+                    "type": "integer"
+                },
+                "medianUsdcPerBold": {
+                    "type": "string"
+                },
+                "policy": {
+                    "$ref": "#/definitions/dto.BOLDConfirmationPolicy"
+                },
+                "quoter": {
+                    "type": "string"
+                },
+                "readAt": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "retryable": {
+                    "type": "boolean"
+                },
+                "rpcAttempts": {
+                    "type": "integer"
+                },
+                "rpcCode": {
+                    "type": "integer"
+                },
+                "samples": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.BOLDConfirmationSample"
+                    }
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "swaps": {
+                    "type": "integer"
+                },
+                "uniswapPool": {
+                    "type": "string"
+                },
+                "usd": {
+                    "type": "string"
+                },
+                "usdFeed": {
+                    "type": "string"
+                },
+                "usdFeedUpdatedAt": {
+                    "type": "integer"
+                },
+                "usdcUsd": {
+                    "type": "string"
+                },
+                "validUntil": {
+                    "type": "string"
+                },
+                "volumeUsdc": {
+                    "type": "string"
+                },
+                "windowSeconds": {
+                    "type": "integer"
+                },
+                "windowStartBlock": {
+                    "type": "integer"
+                },
+                "windowStartTimestamp": {
+                    "type": "integer"
+                },
+                "windowSwapBlocks": {
+                    "type": "integer"
+                },
+                "windowVolumeUsdc": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.BOLDConfirmationDepth": {
+            "type": "object",
+            "properties": {
+                "amountInRaw": {
+                    "type": "string"
+                },
+                "amountOutRaw": {
+                    "type": "string"
+                },
+                "deviationPercent": {
+                    "type": "string"
+                },
+                "tokenIn": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.BOLDConfirmationPolicy": {
+            "type": "object",
+            "properties": {
+                "blockStep": {
+                    "type": "integer"
+                },
+                "depthProbeUsdc": {
+                    "type": "string"
+                },
+                "maxDepthLossPercent": {
+                    "type": "string"
+                },
+                "maxDeviationPercent": {
+                    "type": "string"
+                },
+                "maxLastSwapAgeSeconds": {
+                    "type": "integer"
+                },
+                "maxSampleGapSeconds": {
+                    "type": "integer"
+                },
+                "maxWindowSeconds": {
+                    "type": "integer"
+                },
+                "minWindowSeconds": {
+                    "type": "integer"
+                },
+                "minimumCurveSideUsd": {
+                    "type": "string"
+                },
+                "minimumVolumeUsdc": {
+                    "type": "string"
+                },
+                "quoteTtlSeconds": {
+                    "type": "integer"
+                },
+                "requiredActivityBuckets": {
+                    "type": "integer"
+                },
+                "samples": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
+                },
+                "volumeLookbackSeconds": {
+                    "type": "integer"
+                }
+            }
+        },
+        "dto.BOLDConfirmationSample": {
+            "type": "object",
+            "properties": {
+                "activeLiquidityRaw": {
+                    "type": "string"
+                },
+                "blockHash": {
+                    "type": "string"
+                },
+                "blockNumber": {
+                    "type": "integer"
+                },
+                "sqrtPriceX96": {
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "integer"
+                },
+                "usdcPerBold": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.BOLDPriceDiagnostic": {
             "type": "object",
             "properties": {
@@ -1749,6 +1985,9 @@
         "dto.StakeDAOPoolDiagnostics": {
             "type": "object",
             "properties": {
+                "boldConfirmation": {
+                    "$ref": "#/definitions/dto.BOLDConfirmation"
+                },
                 "boldPrice": {
                     "$ref": "#/definitions/dto.BOLDPriceDiagnostic"
                 },

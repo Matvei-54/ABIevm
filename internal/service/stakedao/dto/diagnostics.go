@@ -8,13 +8,14 @@ import (
 
 // Optional diagnostics never change the compact pool schema or calculated APR.
 type StakeDAOPoolDiagnostics struct {
-	BOLDPrice   *BOLDPriceDiagnostic   `json:"boldPrice,omitempty"`
-	Primary     *PrimaryRateDiagnostic `json:"primary,omitempty"`
-	Convex      *ConvexRateDiagnostic  `json:"convex,omitempty"`
-	Prices      []PriceDiagnostic      `json:"prices,omitempty"`
-	ReaderModel *ReaderModelDiagnostic `json:"readerModel,omitempty"`
-	WeETHFees   *WeETHFeeEstimate      `json:"weethFees,omitempty"`
-	RewardRoute *RewardRouteDiagnostic `json:"rewardRoute,omitempty"`
+	BOLDConfirmation *BOLDConfirmation      `json:"boldConfirmation,omitempty"`
+	BOLDPrice        *BOLDPriceDiagnostic   `json:"boldPrice,omitempty"`
+	Primary          *PrimaryRateDiagnostic `json:"primary,omitempty"`
+	Convex           *ConvexRateDiagnostic  `json:"convex,omitempty"`
+	Prices           []PriceDiagnostic      `json:"prices,omitempty"`
+	ReaderModel      *ReaderModelDiagnostic `json:"readerModel,omitempty"`
+	WeETHFees        *WeETHFeeEstimate      `json:"weethFees,omitempty"`
+	RewardRoute      *RewardRouteDiagnostic `json:"rewardRoute,omitempty"`
 }
 
 // Snapshot-parameter estimate, never a reconstructed historical APY.
