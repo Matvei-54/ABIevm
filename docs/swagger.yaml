@@ -3,10 +3,14 @@ definitions:
     properties:
       ageSeconds:
         type: integer
+      fetchedAt:
+        type: string
       freshnessStatus:
         type: string
       maxAgeSeconds:
         type: integer
+      onchainReason:
+        type: string
       reason:
         type: string
       source:
@@ -451,6 +455,8 @@ definitions:
         items:
           type: string
         type: array
+      fetchedAt:
+        type: string
       freshnessStatus:
         type: string
       maxAgeSeconds:

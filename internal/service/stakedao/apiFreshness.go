@@ -10,7 +10,8 @@ import (
 )
 
 // Informational current prices only. Historical/strict requests use their
-// isolated ContractSource. No other token/source receives the one-hour policy.
+// isolated ContractSource. BOLD uses a separate onchain-first fallback below;
+// no other token/source receives the one-hour policy.
 var stakeDAOAPIBaseTokens = []common.Address{
 	common.HexToAddress("0x2a8e1e676ec238d8a992307b495b45b3feaa5e86"), // OUSD
 	common.HexToAddress("0xca83dde9c22254f58e771be5e157773212acbac3"), // VUSD
@@ -24,6 +25,11 @@ const stakeDAOAPIFreshAge = 15 * time.Minute
 const stakeDAOAPISource = "defillama_current"
 
 func stakeDAOAPIAddress(token common.Address) bool {
+	// BOLD has its own onchain-first fallback; it is deliberately excluded
+	// from the eager four-token HTTP batch above.
+	if token == boldRouteToken {
+		return true
+	}
 	for _, approved := range stakeDAOAPIBaseTokens {
 		if token == approved {
 			return true

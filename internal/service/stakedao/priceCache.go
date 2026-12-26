@@ -21,6 +21,9 @@ type stakeDAOAPICycle struct {
 	snapshot   prices.Snapshot
 	emaMu      sync.Mutex
 	emaResults map[common.Address]*stakeDAOEMAResult
+	boldOnce   sync.Once
+	boldQuote  prices.Quote
+	boldErr    error
 }
 
 // PriceCache stores Quote, not the timestamp-free floats used by legacy Curve.
@@ -32,6 +35,7 @@ type stakeDAOPrices struct {
 	contracts  *prices.TokenPriceService
 	source     stakeDAOContractPriceSource
 	ema        *stakeDAOEMAStore
+	boldAPI    stakeDAOBOLDAPIRecord
 	strict     bool
 	// Only the opt-in manual current-price mode may accept an API observation
 	// later than the preparation block. Its original timestamp stays public.
@@ -55,7 +59,7 @@ func (p *stakeDAOPrices) cached(ctx context.Context, key prices.TokenKey) (price
 	}
 	if provider, ok := p.base.(quoteProvider); ok {
 		q, err := provider.GetTokenQuote(ctx, key.Address, key.ChainID)
-		if err == nil && validStakeDAOQuoteFor(key, q, p.now()) {
+		if err == nil && p.validCachedQuote(key, q) {
 			return q, true, nil
 		}
 	}
@@ -63,7 +67,10 @@ func (p *stakeDAOPrices) cached(ctx context.Context, key prices.TokenKey) (price
 	if err != nil {
 		return q, false, err
 	}
-	return q, found && validStakeDAOQuoteFor(key, q, p.now()), nil
+	return q, found && p.validCachedQuote(key, q), nil
+}
+func (p *stakeDAOPrices) validCachedQuote(key prices.TokenKey, q prices.Quote) bool {
+	return !(p.strict && stakeDAOAPIQuote(key, q)) && validStakeDAOQuoteFor(key, q, p.now())
 }
 func (p *stakeDAOPrices) Get(ctx context.Context, key prices.TokenKey) (prices.Quote, bool, error) {
 	if key.ChainID == 1 && stakeDAOIsEMAToken(key.Address) {
@@ -72,6 +79,9 @@ func (p *stakeDAOPrices) Get(ctx context.Context, key prices.TokenKey) (prices.Q
 	q, found, err := p.cached(ctx, key)
 	if err != nil || found {
 		return q, found, err
+	}
+	if key.ChainID == 1 && key.Address == boldRouteToken {
+		return p.boldCurrentPrice(ctx, key)
 	}
 	approved := false
 	for _, token := range stakeDAOAPIBaseTokens {
@@ -113,6 +123,7 @@ func (p *stakeDAOPrices) EnsurePrices(ctx context.Context, chainID int64, tokens
 	return p.base.EnsurePrices(ctx, chainID, tokens)
 }
 func (p *stakeDAOPrices) EnsurePricesAt(ctx context.Context, chainID int64, tokens []common.Address, snapshot prices.Snapshot) error {
+	snapshot = p.boldAPISnapshotEvidence(ctx, snapshot)
 	cycle := &stakeDAOAPICycle{ctx: ctx, chainID: chainID, snapshot: snapshot}
 	ctx = context.WithValue(ctx, stakeDAOAPICycleKey{}, cycle)
 	if p.strict {
@@ -175,11 +186,15 @@ func (s stakeDAOContractPriceSource) FetchAt(ctx context.Context, chainID int64,
 
 func (p *stakeDAOPrices) cachedAPIPrices(ctx context.Context, chainID int64) []dto.APIPriceCheck {
 	var checks []dto.APIPriceCheck
-	for _, token := range stakeDAOAPIBaseTokens {
+	for _, token := range append(append([]common.Address(nil), stakeDAOAPIBaseTokens...), boldRouteToken) {
 		q, err := p.GetTokenQuote(ctx, token, chainID)
 		if err == nil && q.Source == "defillama_current" {
 			usd, updated, validUntil := q.USD.String(), q.UpdatedAt, q.ValidUntil
 			check := dto.APIPriceCheck{Token: token, Source: q.Source, Status: "cache_hit", USD: &usd, UpdatedAt: &updated, ValidUntil: &validUntil}
+			if token == boldRouteToken {
+				check.FetchedAt = p.boldAPIFetchedAt(q)
+				check.OnchainReason = p.boldAPIOnchainReason(q)
+			}
 			annotateAPIFreshness(&check, p.now())
 			checks = append(checks, check)
 		}

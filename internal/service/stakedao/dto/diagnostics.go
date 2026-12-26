@@ -237,6 +237,7 @@ type ConvexRewardSlot struct {
 }
 
 type PriceDiagnostic struct {
+	FetchedAt       *time.Time       `json:"fetchedAt,omitempty"`
 	AgeSeconds      *int64           `json:"ageSeconds,omitempty"`
 	FreshnessStatus string           `json:"freshnessStatus,omitempty"`
 	MaxAgeSeconds   int64            `json:"maxAgeSeconds,omitempty"`

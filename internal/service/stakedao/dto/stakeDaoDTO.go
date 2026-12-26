@@ -270,6 +270,8 @@ type StakeDAOPoolReads struct {
 
 // Original API timestamps are retained even for rejected stale responses.
 type APIPriceCheck struct {
+	FetchedAt       *time.Time     `json:"fetchedAt,omitempty"`
+	OnchainReason   string         `json:"onchainReason,omitempty"`
 	AgeSeconds      *int64         `json:"ageSeconds,omitempty"`
 	FreshnessStatus string         `json:"freshnessStatus"`
 	MaxAgeSeconds   int64          `json:"maxAgeSeconds"`

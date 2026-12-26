@@ -40,7 +40,7 @@ func (s *StakeDAOService) valuationPrice(ctx context.Context, pool *dto.StakeDAO
 					return decimal.RequireFromString(old.USD), nil
 				}
 			}
-			pool.Diagnostics.Prices = append(pool.Diagnostics.Prices, priceDiagnostic(token, q))
+			pool.Diagnostics.Prices = append(pool.Diagnostics.Prices, s.quoteDiagnostic(token, q))
 			return q.USD, nil
 		}
 	}
@@ -57,6 +57,16 @@ func priceDiagnostic(token common.Address, quote prices.Quote) dto.PriceDiagnost
 		check := dto.APIPriceCheck{UpdatedAt: &quote.UpdatedAt, ValidUntil: &quote.ValidUntil}
 		annotateAPIFreshness(&check, time.Now())
 		result.AgeSeconds, result.FreshnessStatus, result.MaxAgeSeconds = check.AgeSeconds, check.FreshnessStatus, check.MaxAgeSeconds
+	}
+	return result
+}
+
+func (s *StakeDAOService) quoteDiagnostic(token common.Address, quote prices.Quote) dto.PriceDiagnostic {
+	result := priceDiagnostic(token, quote)
+	if token == boldRouteToken && quote.Source == stakeDAOAPISource {
+		if p, ok := s.prices.(*stakeDAOPrices); ok {
+			result.FetchedAt = p.boldAPIFetchedAt(quote)
+		}
 	}
 	return result
 }
@@ -90,7 +100,7 @@ func (s *StakeDAOService) addCachedPriceDiagnostics(ctx context.Context, pool *d
 				if err != nil {
 					return
 				}
-				entry = priceDiagnostic(token, quote)
+				entry = s.quoteDiagnostic(token, quote)
 				pool.Diagnostics.Prices = append(pool.Diagnostics.Prices, entry)
 			}
 			for _, component := range entry.Components {

@@ -711,11 +711,17 @@ const docTemplate = `{
                 "ageSeconds": {
                     "type": "integer"
                 },
+                "fetchedAt": {
+                    "type": "string"
+                },
                 "freshnessStatus": {
                     "type": "string"
                 },
                 "maxAgeSeconds": {
                     "type": "integer"
+                },
+                "onchainReason": {
+                    "type": "string"
                 },
                 "reason": {
                     "type": "string"
@@ -1388,6 +1394,9 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "fetchedAt": {
+                    "type": "string"
                 },
                 "freshnessStatus": {
                     "type": "string"
