@@ -9,11 +9,12 @@ import (
 )
 
 type StakeDAOPool struct {
-	GaugeAddress   common.Address `json:"gaugeAddress" swaggertype:"string"`
-	VaultAddress   common.Address `json:"vaultAddress" swaggertype:"string"`
-	AssetAddress   common.Address `json:"assetAddress" swaggertype:"string"`
-	RewardReceiver common.Address `json:"rewardReceiver" swaggertype:"string"`
-	ProtocolID     string         `json:"protocolId"`
+	CurrentFreshness *CalculationPoolFreshness `json:"currentFreshness,omitempty"`
+	GaugeAddress     common.Address            `json:"gaugeAddress" swaggertype:"string"`
+	VaultAddress     common.Address            `json:"vaultAddress" swaggertype:"string"`
+	AssetAddress     common.Address            `json:"assetAddress" swaggertype:"string"`
+	RewardReceiver   common.Address            `json:"rewardReceiver" swaggertype:"string"`
+	ProtocolID       string                    `json:"protocolId"`
 
 	Name        string `json:"name"`
 	Symbol      string `json:"symbol"`

@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	calculationTTL           = 15 * time.Minute
+	calculationTTL           = 60 * time.Minute
 	calculationCapacity      = 8
 	calculationMaxBytes      = 8 << 20
 	calculationRPCTimeout    = 10 * time.Second
@@ -147,11 +147,7 @@ func (s *StakeDAOService) PrepareCalculation(ctx context.Context, network string
 	if _, err := boundedCalculationClone(raw); err != nil {
 		return nil, err
 	}
-	provider := newStakeDAOPrices(nil) // Never reuse another calculation's block/cache.
-	provider.allowCurrentAPI = true
-	if options.StrictPrices {
-		provider = newStakeDAOSnapshotPrices(raw.BlockTimestamp)
-	}
+	provider := newStakeDAOCalculationPrices(raw.BlockNumber, raw.BlockTimestamp, options.StrictPrices)
 	now := s.calculations.now()
 	entry := &calculation{network: network, created: now, expires: now.Add(calculationTTL),
 		header: options.header, raw: raw, prices: provider,
@@ -164,7 +160,7 @@ func (s *StakeDAOService) PrepareCalculation(ctx context.Context, network string
 	if err != nil {
 		return nil, err
 	}
-	return entry.response(id, "prepared", raw, nil)
+	return entry.response(id, "prepared", raw, nil, s.calculations.now())
 }
 
 func (s *StakeDAOService) finishCalculationPreparation(ctx context.Context, response *dto.StakeDAOPoolsResponse, header *types.Header) (*dto.StakeDAOPoolsResponse, error) {
@@ -238,13 +234,7 @@ func (s *StakeDAOService) CalculatePreparedPools(ctx context.Context, network, i
 	// cannot commit queue progress or replace completed history.
 	tasks := append([]dto.StakeDAOCalculationTask(nil), e.tasks...)
 	selected := make([]common.Address, 0, limit)
-	for i := range tasks {
-		if tasks[i].Status == "available" {
-			if _, priceErr := e.prices.GetTokenQuote(ctx, tasks[i].Token, config.chainID); priceErr != nil {
-				tasks[i].Status, tasks[i].Reason = "unavailable", "quote_expired_restart_prepare"
-			}
-		}
-	}
+	invalidateCalculationQuotes(ctx, e.prices, config.chainID, tasks)
 	// Untouched work first; a broken provider/token cannot monopolize every step.
 	for _, status := range []string{"pending", "retryable"} {
 		for _, task := range tasks {
@@ -290,8 +280,12 @@ func (s *StakeDAOService) CalculatePreparedPools(ctx context.Context, network, i
 	// A requested LP may have resolved another queued root as a dependency.
 	// Count that quote too instead of spending the next step's slot on it.
 	for i := range tasks {
-		if _, priceErr := e.prices.GetTokenQuote(ctx, tasks[i].Token, config.chainID); priceErr == nil {
+		if q, priceErr := e.prices.GetTokenQuote(ctx, tasks[i].Token, config.chainID); priceErr == nil {
 			tasks[i].Status, tasks[i].Reason = "available", ""
+			tasks[i].Contract, tasks[i].Method, tasks[i].HTTPStatus, tasks[i].RPCCode = common.Address{}, "", 0, 0
+			if tasks[i].Token == boldRouteToken && q.Source == stakeDAOAPISource {
+				tasks[i].Route = stakeDAOAPISource
+			}
 		}
 	}
 	response, err := boundedCalculationClone(e.raw)
@@ -416,13 +410,7 @@ func (s *StakeDAOService) CalculatePreparedPools(ctx context.Context, network, i
 	}
 	// A quote can expire while the separately bounded history stage runs.
 	// Valuation has just checked the cache again; keep queue evidence consistent.
-	for i := range tasks {
-		if tasks[i].Status == "available" {
-			if _, priceErr := e.prices.GetTokenQuote(ctx, tasks[i].Token, config.chainID); priceErr != nil {
-				tasks[i].Status, tasks[i].Reason = "unavailable", "quote_expired_restart_prepare"
-			}
-		}
-	}
+	invalidateCalculationQuotes(ctx, e.prices, config.chainID, tasks)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -447,14 +435,30 @@ func (s *StakeDAOService) CalculatePreparedPools(ctx context.Context, network, i
 	}
 	for i := range response.PriceResolution.EMARoutes {
 		check := &response.PriceResolution.EMARoutes[i]
-		if check.Status == "available" && check.ValidUntil != nil && !e.prices.now().Before(*check.ValidUntil) {
+		if check.Status == "available" && check.ValidUntil != nil && !e.prices.onchainTime().Before(*check.ValidUntil) {
 			check.Status, check.Reason, check.USD = "unavailable", "ema_quote_expired_restart_prepare", nil
 		}
 	}
 	e.tasks, e.history, e.historyAttempts = tasks, history, attempts
 	e.evidence = response.PriceResolution
 	e.boldPrice, e.boldPriceAttempts = boldPrice, boldPriceAttempts
-	return e.response(id, "valued", response, last)
+	return e.response(id, "valued", response, last, s.calculations.now())
+}
+
+func invalidateCalculationQuotes(ctx context.Context, p *stakeDAOPrices, chainID int64, tasks []dto.StakeDAOCalculationTask) {
+	for i := range tasks {
+		if tasks[i].Status != "available" {
+			continue
+		}
+		if _, err := p.GetTokenQuote(ctx, tasks[i].Token, chainID); err == nil {
+			continue
+		}
+		reason, refreshable := p.calculationQuoteFailure(ctx, prices.TokenKey{ChainID: chainID, Address: tasks[i].Token})
+		tasks[i].Status, tasks[i].Reason = "unavailable", reason
+		if refreshable && tasks[i].Attempts < calculationMaxAttempts {
+			tasks[i].Status = "retryable"
+		}
+	}
 }
 
 func calculationPriceReport(tasks []dto.StakeDAOCalculationTask, previous, last *dto.StakeDAOPriceResolution) *dto.StakeDAOPriceResolution {
@@ -503,7 +507,7 @@ func calculationPriceReport(tasks []dto.StakeDAOCalculationTask, previous, last 
 	return r
 }
 
-func (e *calculation) response(id, stage string, data *dto.StakeDAOPoolsResponse, last *dto.StakeDAOPriceResolution) (*dto.StakeDAOCalculationResponse, error) {
+func (e *calculation) response(id, stage string, data *dto.StakeDAOPoolsResponse, last *dto.StakeDAOPriceResolution, now time.Time) (*dto.StakeDAOCalculationResponse, error) {
 	p := dto.StakeDAOCalculationProgress{TotalPrices: len(e.tasks)}
 	for _, t := range e.tasks {
 		switch t.Status {
@@ -546,6 +550,7 @@ func (e *calculation) response(id, stage string, data *dto.StakeDAOPoolsResponse
 	if err := json.Unmarshal(encoded, &copy); err != nil {
 		return nil, err
 	}
+	e.addCalculationFreshness(&copy, now)
 	return &copy, nil
 }
 

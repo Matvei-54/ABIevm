@@ -202,7 +202,7 @@ func prepareBOLDPriceDiagnosticFixture(t *testing.T) (*StakeDAOService, *calcula
 		t.Fatal("preparation read price-clock diagnostics")
 	}
 	e, _ := s.calculations.get("ethereum", r.CalculationID)
-	e.prices.contracts = prices.NewTokenPriceService(stakeDAOEngineQuotes{e.prices}, boldClockRejectSource{})
+	e.prices.fixedSource = boldClockRejectSource{}
 	return s, e, c, r.CalculationID
 }
 

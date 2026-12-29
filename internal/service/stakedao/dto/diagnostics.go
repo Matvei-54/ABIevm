@@ -237,18 +237,19 @@ type ConvexRewardSlot struct {
 }
 
 type PriceDiagnostic struct {
-	FetchedAt       *time.Time       `json:"fetchedAt,omitempty"`
-	AgeSeconds      *int64           `json:"ageSeconds,omitempty"`
-	FreshnessStatus string           `json:"freshnessStatus,omitempty"`
-	MaxAgeSeconds   int64            `json:"maxAgeSeconds,omitempty"`
-	Token           common.Address   `json:"token" swaggertype:"string"`
-	USD             string           `json:"usd"`
-	Source          string           `json:"source"`
-	SourceContract  common.Address   `json:"sourceContract" swaggertype:"string"`
-	BlockNumber     uint64           `json:"blockNumber"`
-	UpdatedAt       time.Time        `json:"updatedAt"`
-	ValidUntil      time.Time        `json:"validUntil"`
-	Components      []common.Address `json:"components,omitempty" swaggertype:"array,string"`
+	ValidityReference string           `json:"validityReference,omitempty"`
+	FetchedAt         *time.Time       `json:"fetchedAt,omitempty"`
+	AgeSeconds        *int64           `json:"ageSeconds,omitempty"`
+	FreshnessStatus   string           `json:"freshnessStatus,omitempty"`
+	MaxAgeSeconds     int64            `json:"maxAgeSeconds,omitempty"`
+	Token             common.Address   `json:"token" swaggertype:"string"`
+	USD               string           `json:"usd"`
+	Source            string           `json:"source"`
+	SourceContract    common.Address   `json:"sourceContract" swaggertype:"string"`
+	BlockNumber       uint64           `json:"blockNumber"`
+	UpdatedAt         time.Time        `json:"updatedAt"`
+	ValidUntil        time.Time        `json:"validUntil"`
+	Components        []common.Address `json:"components,omitempty" swaggertype:"array,string"`
 }
 
 // Storage metadata does not change the estimate or promote it to confirmed APY.

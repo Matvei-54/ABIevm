@@ -118,7 +118,7 @@ func (p *stakeDAOPrices) cachedEMARecord(ctx context.Context, key prices.TokenKe
 	record, ok := p.ema.records[key.Address]
 	p.ema.mu.RUnlock()
 	record.quote.Components = append([]common.Address(nil), record.quote.Components...)
-	return record, ok && validStakeDAOQuoteFor(key, record.quote, p.now()), nil
+	return record, ok && p.validCachedQuote(ctx, key, record.quote), nil
 }
 
 func emitStakeDAOEMA(ctx context.Context, diagnostic dto.EMARouteDiagnostic) {
@@ -172,7 +172,11 @@ func (p *stakeDAOPrices) emaPrice(ctx context.Context, key prices.TokenKey) (pri
 		route := p.ema.routes[key.Address]
 		entry.quote, entry.diagnostic, entry.err = readStakeDAOEMA(ctx, cycle.snapshot, route)
 		if entry.err == nil {
-			entry.err = p.PriceCache.Set(ctx, key, entry.quote)
+			if p.fixed != nil {
+				entry.err = p.Set(ctx, key, entry.quote)
+			} else {
+				entry.err = p.PriceCache.Set(ctx, key, entry.quote)
+			}
 			if entry.err == nil {
 				p.ema.mu.Lock()
 				p.ema.records[key.Address] = *entry

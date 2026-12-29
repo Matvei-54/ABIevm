@@ -339,7 +339,7 @@ const docTemplate = `{
         },
         "/reservesStakedao/{network}/calculations/prepare": {
             "post": {
-                "description": "Отдельный ручной тест: читает регистрации, балансы и ставки наград, без поиска USD-цен и торговой истории. Возвращает calculationId для шага 2. Снимок хранится только в памяти 15 минут; после перезапуска повторите шаг 1. Не создаёт фоновых заданий и не требует новых миграций. Без gauges читает весь реестр. Для проверки трёх контрольных пулов передайте их gauge через запятую. Явный block автоматически включает строгие цены.",
+                "description": "Отдельный ручной тест: читает регистрации, балансы и ставки наград, без поиска USD-цен и торговой истории. Возвращает calculationId для шага 2. Снимок хранится только в памяти до 60 минут от подготовки, без продления при чтении; после перезапуска повторите шаг 1. Срок ID не означает свежесть цен: freshness показывает возраст блока отдельно. Не создаёт фоновых заданий и не требует новых миграций. Без gauges читает весь реестр. Явный block автоматически включает строгие цены.",
                 "produces": [
                     "application/json"
                 ],
@@ -427,7 +427,7 @@ const docTemplate = `{
         },
         "/reservesStakedao/{network}/calculations/{calculationId}/prices": {
             "post": {
-                "description": "Передайте calculationId из шага 1. Читает цены и ограниченную торговую историю на сохранённом блоке, использует уже прочитанные балансы и награды. За вызов выбирает до maxPrices корневых цен; этап цен до 60 секунд, история до 20 секунд, запрос до 90 секунд, отдельный RPC до 10 секунд. Повторный вызов продолжает pending/retryable без повторного чтения метаданных. До трёх попыток временных ошибок. status=complete означает окончание обработки, не поддержку всех APR/APY. strictPrices=false допускает свежие текущие API-котировки с собственным timestamp. Старый общий метод не изменён на этот режим.",
+                "description": "Передайте calculationId из шага 1. Контрактные цены и доходности относятся к сохранённому блоку: его котировки не исчезают при продолжении после 15 минут. freshness и pools[].currentFreshness отдельно показывают актуальность сейчас; stale-результат остаётся расчётом прошлого блока. strictPrices=false допускает текущие API-котировки: их исходные timestamps и срок до 60 минут не продлеваются, зависимые LP пересчитываются при смене API-наблюдения. За вызов до maxPrices корневых цен, до 60 секунд этапа цен, до 20 секунд истории, до 90 секунд всего, до 10 секунд на RPC. Повторы продолжают pending/retryable, до трёх попыток. status=complete означает окончание очереди, не свежесть и не поддержку всех APR/APY. Общий GET не переведён на этот режим.",
                 "produces": [
                     "application/json"
                 ],
@@ -1094,6 +1094,67 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.CalculationFreshness": {
+            "type": "object",
+            "properties": {
+                "evaluatedAt": {
+                    "type": "string"
+                },
+                "expiredApiQuotes": {
+                    "type": "integer"
+                },
+                "freshPools": {
+                    "type": "integer"
+                },
+                "maxSnapshotAgeSeconds": {
+                    "type": "integer"
+                },
+                "snapshotAgeSeconds": {
+                    "type": "integer"
+                },
+                "snapshotBlockNumber": {
+                    "type": "integer"
+                },
+                "snapshotStatus": {
+                    "type": "string"
+                },
+                "snapshotTimestamp": {
+                    "type": "string"
+                },
+                "stalePools": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "unavailablePools": {
+                    "type": "integer"
+                }
+            }
+        },
+        "dto.CalculationPoolFreshness": {
+            "type": "object",
+            "properties": {
+                "currentAprAvailable": {
+                    "type": "boolean"
+                },
+                "currentTvlAvailable": {
+                    "type": "boolean"
+                },
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                },
+                "validUntil": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.ConvexPlacement": {
             "type": "object",
             "properties": {
@@ -1421,6 +1482,9 @@ const docTemplate = `{
                 },
                 "validUntil": {
                     "type": "string"
+                },
+                "validityReference": {
+                    "type": "string"
                 }
             }
         },
@@ -1689,6 +1753,9 @@ const docTemplate = `{
                 "expiresAt": {
                     "type": "string"
                 },
+                "freshness": {
+                    "$ref": "#/definitions/dto.CalculationFreshness"
+                },
                 "lastStep": {
                     "$ref": "#/definitions/dto.StakeDAOPriceResolution"
                 },
@@ -1733,6 +1800,9 @@ const docTemplate = `{
                 },
                 "strictPrices": {
                     "type": "boolean"
+                },
+                "valuationScope": {
+                    "type": "string"
                 }
             }
         },
@@ -1950,6 +2020,9 @@ const docTemplate = `{
                 },
                 "assetSymbol": {
                     "type": "string"
+                },
+                "currentFreshness": {
+                    "$ref": "#/definitions/dto.CalculationPoolFreshness"
                 },
                 "diagnostics": {
                     "$ref": "#/definitions/dto.StakeDAOPoolDiagnostics"

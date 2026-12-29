@@ -63,6 +63,15 @@ func priceDiagnostic(token common.Address, quote prices.Quote) dto.PriceDiagnost
 
 func (s *StakeDAOService) quoteDiagnostic(token common.Address, quote prices.Quote) dto.PriceDiagnostic {
 	result := priceDiagnostic(token, quote)
+	if p, ok := s.prices.(*stakeDAOPrices); ok && p.fixed != nil {
+		result.ValidityReference = "block_timestamp"
+		key := prices.TokenKey{ChainID: s.chainID, Address: token}
+		if stakeDAOAPIQuote(key, quote) {
+			result.ValidityReference = "wall_clock"
+		} else if record, found := p.fixedRecord(key, quote); found && len(record.api) > 0 {
+			result.ValidityReference = "block_with_current_api"
+		}
+	}
 	if token == boldRouteToken && quote.Source == stakeDAOAPISource {
 		if p, ok := s.prices.(*stakeDAOPrices); ok {
 			result.FetchedAt = p.boldAPIFetchedAt(quote)

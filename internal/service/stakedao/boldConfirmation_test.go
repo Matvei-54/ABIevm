@@ -358,7 +358,7 @@ func TestBOLDConfirmationCancellationAndBudget(t *testing.T) {
 	}
 }
 
-func TestCalculationBOLDConfirmedPriceFeedsExistingLPNAVAndExpires(t *testing.T) {
+func TestCalculationBOLDConfirmedPriceFeedsExistingLPNAVAndAgesAsSnapshot(t *testing.T) {
 	s, f := newPoolFixture(t)
 	c := newBOLDConfirmationFixture()
 	c.stakeDAORPC = f
@@ -401,8 +401,9 @@ func TestCalculationBOLDConfirmedPriceFeedsExistingLPNAVAndExpires(t *testing.T)
 	}
 	c.mu.Unlock()
 	e.prices.now = func() time.Time { return q.ValidUntil }
+	s.calculations.now = func() time.Time { return q.ValidUntil }
 	expired, err := s.CalculatePreparedPools(context.Background(), "ethereum", prepared.CalculationID, 8)
-	if err != nil || expired.Pools[0].TVL != nil || expired.Pools[0].APR != nil {
-		t.Fatal("expired confirmation still used", err)
+	if err != nil || expired.Pools[0].TVL == nil || expired.Pools[0].APR == nil || expired.Pools[0].CurrentFreshness.CurrentAPRAvailable {
+		t.Fatal("snapshot quote lost or expired confirmation presented as current", err)
 	}
 }

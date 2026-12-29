@@ -69,7 +69,7 @@ func prepareCalculationFixture(t *testing.T) (*StakeDAOService, *fixtureRPC, *dt
 		t.Fatal(err)
 	}
 	source := &calculationTestSource{block: r.BlockNumber, quotes: map[common.Address]int64{f.assets[common.HexToAddress("0xaa")]: 2, f.rewardToken: 3}, failures: make(map[common.Address]int)}
-	e.prices.contracts = prices.NewTokenPriceService(stakeDAOEngineQuotes{e.prices}, source)
+	e.prices.fixedSource = source
 	return s, f, r, e, source
 }
 
@@ -159,9 +159,9 @@ func TestCalculationRetriesTemporaryFailuresAndFinishesUnsupportedRoots(t *testi
 	// Permanent unsupported data is terminal, never converted to zero/$1.
 	entry.tasks[0].Status = "pending"
 	missing := entry.tasks[0].Token
-	entry.prices = newStakeDAOPrices(nil)
+	entry.prices = newStakeDAOCalculationPrices(prepared.BlockNumber, prepared.BlockTimestamp, false)
 	delete(source.quotes, missing)
-	entry.prices.contracts = prices.NewTokenPriceService(stakeDAOEngineQuotes{entry.prices}, source)
+	entry.prices.fixedSource = source
 	third, err := s.CalculatePreparedPools(context.Background(), "ethereum", prepared.CalculationID, 1)
 	if err != nil || third.Progress.UnavailablePrices < 1 {
 		t.Fatal("unsupported root not recorded", err)
@@ -211,7 +211,7 @@ func (s calculationBudgetSource) FetchAt(ctx context.Context, _ int64, tokens []
 
 func TestCalculationBudgetPreservesCompletedPricesForNextRequest(t *testing.T) {
 	s, _, prepared, e, source := prepareCalculationFixture(t)
-	e.prices.contracts = prices.NewTokenPriceService(stakeDAOEngineQuotes{e.prices}, calculationBudgetSource{})
+	e.prices.fixedSource = calculationBudgetSource{}
 	// The resolver reserves 20 seconds for valuation/history/header checks,
 	// leaving a real short price cutoff without canceling the parent request.
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second+50*time.Millisecond)
@@ -220,7 +220,7 @@ func TestCalculationBudgetPreservesCompletedPricesForNextRequest(t *testing.T) {
 	if err != nil || ctx.Err() != nil || first.Progress.AvailablePrices != 1 || first.Progress.RetryablePrices != 1 {
 		t.Fatalf("budget discarded partial work: %+v %v", first, err)
 	}
-	e.prices.contracts = prices.NewTokenPriceService(stakeDAOEngineQuotes{e.prices}, source)
+	e.prices.fixedSource = source
 	second, err := s.CalculatePreparedPools(context.Background(), "ethereum", prepared.CalculationID, 2)
 	if err != nil || second.Status != "complete" || len(source.requests) != 1 || len(source.requests[0]) != 1 {
 		t.Fatalf("continuation did not retain completed quote: %+v %v", second, err)
@@ -240,19 +240,24 @@ func TestCalculationFinalHeaderCheckRejectsOrphanedValuation(t *testing.T) {
 	}
 }
 
-func TestCalculationExpiredQuotesAreNotRelabeledOrReused(t *testing.T) {
+func TestCalculationBlockQuotesSurviveWallClockExpiryWithoutRelabeling(t *testing.T) {
 	s, _, prepared, e, source := prepareCalculationFixture(t)
 	if _, err := s.CalculatePreparedPools(context.Background(), "ethereum", prepared.CalculationID, 2); err != nil {
 		t.Fatal(err)
 	}
-	e.prices.now = func() time.Time { return time.Unix(int64(prepared.BlockTimestamp), 0).Add(stakeDAOPriceMaxAge) }
+	now := time.Unix(int64(prepared.BlockTimestamp), 0).Add(35 * time.Minute)
+	e.prices.now = func() time.Time { return now }
+	s.calculations.now = func() time.Time { return now }
 	r, err := s.CalculatePreparedPools(context.Background(), "ethereum", prepared.CalculationID, 2)
-	if err != nil || r.Pools[0].TVL != nil || r.Pools[0].APR != nil || r.Progress.UnavailablePrices != 2 || len(source.requests) != 1 {
-		t.Fatalf("expired quote remained a current yield: %+v %v", r, err)
+	if err != nil || r.Pools[0].TVL == nil || r.Pools[0].APR == nil || r.Progress.AvailablePrices != 2 || len(source.requests) != 1 {
+		t.Fatalf("fixed block quote was lost: %+v %v", r, err)
 	}
-	for _, task := range r.PriceTasks {
-		if task.Reason != "quote_expired_restart_prepare" {
-			t.Fatalf("expiry was hidden: %+v", task)
+	if r.Freshness.Status != "stale" || r.Pools[0].CurrentFreshness.CurrentAPRAvailable || r.Pools[0].CurrentFreshness.CurrentTVLAvailable {
+		t.Fatal("old block presented as current", r.Freshness, r.Pools[0].CurrentFreshness)
+	}
+	for _, q := range r.Pools[0].Diagnostics.Prices {
+		if q.Source != stakeDAOAPISource && q.UpdatedAt.Unix() != int64(prepared.BlockTimestamp) {
+			t.Fatal("source time relabeled", q)
 		}
 	}
 }

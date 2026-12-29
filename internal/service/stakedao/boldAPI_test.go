@@ -224,10 +224,14 @@ func TestBOLDAPICalculationProducesTVLAndAPRWithoutUniswapScan(t *testing.T) {
 		pool.Diagnostics.BOLDConfirmation != nil || len(c.logQueries) != 0 {
 		t.Fatal("fallback not connected to valuation or started Uniswap", r, calls.Load())
 	}
+	if r.ValuationScope != "fixed_block_with_current_api" || r.Freshness.SnapshotStatus != "fresh" ||
+		pool.CurrentFreshness == nil || !pool.CurrentFreshness.CurrentAPRAvailable || !pool.CurrentFreshness.CurrentTVLAvailable {
+		t.Fatal("current mixed valuation metadata absent", r.Freshness, pool.CurrentFreshness)
+	}
 	var found bool
 	for _, price := range pool.Diagnostics.Prices {
 		if price.Token == boldRouteToken {
-			found = price.Source == stakeDAOAPISource && price.BlockNumber == 0 && price.FetchedAt != nil &&
+			found = price.Source == stakeDAOAPISource && price.BlockNumber == 0 && price.FetchedAt != nil && price.ValidityReference == "wall_clock" &&
 				price.UpdatedAt.Unix() == int64(c.stamp)-2700 && price.MaxAgeSeconds == 3600
 		}
 	}

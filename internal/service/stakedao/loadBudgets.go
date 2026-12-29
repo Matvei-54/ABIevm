@@ -123,7 +123,7 @@ func (s *StakeDAOService) resolvePoolPricesWithBudget(ctx context.Context, block
 	if report != nil {
 		for _, route := range stakeDAOEMARoutes {
 			if check, ok := emaEvidence[route.token]; ok {
-				if provider, ok := s.prices.(*stakeDAOPrices); ok && check.ValidUntil != nil && !provider.now().Before(*check.ValidUntil) && check.Status == "available" {
+				if provider, ok := s.prices.(*stakeDAOPrices); ok && check.ValidUntil != nil && !provider.onchainTime().Before(*check.ValidUntil) && check.Status == "available" {
 					check.Status, check.Reason, check.USD = "unavailable", "ema_quote_expired_during_resolution", nil
 				}
 				report.EMARoutes = append(report.EMARoutes, check)

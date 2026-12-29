@@ -801,7 +801,7 @@ func (s *StakeDAOService) applyBOLDConfirmation(ctx context.Context, e *calculat
 	if e.boldConfirmation != nil && (!e.boldConfirmation.d.Retryable || e.boldConfirmationAttempts >= calculationMaxAttempts) {
 		copy := *e.boldConfirmation
 		copy.d.CacheHit = true
-		if copy.d.Status == "confirmed" && !validStakeDAOQuoteFor(prices.TokenKey{ChainID: 1, Address: boldRouteToken}, copy.quote, e.prices.now()) {
+		if copy.d.Status == "confirmed" && !e.prices.validCachedQuote(ctx, prices.TokenKey{ChainID: 1, Address: boldRouteToken}, copy.quote) {
 			copy.d.Status, copy.d.Reason, copy.d.USD = "unavailable", "confirmation_quote_expired_restart_prepare", nil
 		}
 		return &copy
@@ -816,9 +816,9 @@ func (s *StakeDAOService) applyBOLDConfirmation(ctx context.Context, e *calculat
 	result.d.Attempt = e.boldConfirmationAttempts
 	if result.d.Status == "confirmed" {
 		key := prices.TokenKey{ChainID: 1, Address: boldRouteToken}
-		if !validStakeDAOQuoteFor(key, result.quote, e.prices.now()) {
+		if !e.prices.validQuoteAtReference(key, result.quote) {
 			result.d.Status, result.d.Reason, result.d.USD = "unavailable", "confirmation_quote_expired_restart_prepare", nil
-		} else if err := e.prices.PriceCache.Set(ctx, key, result.quote); err != nil {
+		} else if err := e.prices.Set(ctx, key, result.quote); err != nil {
 			result.d.Status, result.d.Reason, result.d.Retryable, result.d.USD = "unavailable", "confirmation_cache_write_canceled", true, nil
 		}
 	}
