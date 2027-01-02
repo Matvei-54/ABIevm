@@ -32,7 +32,6 @@ func TestStakeDAOHourlyAPIPolicyAcceptsReportedAgesWithOriginalProvenance(t *tes
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body))), Header: http.Header{}}, nil
 	})})
 	snapshot := prices.Snapshot{Caller: stakeDAOPriceCaller(func(context.Context, ethereum.CallMsg, *big.Int) ([]byte, error) {
-		t.Error("accepted API root tried contract fallback")
 		return nil, errors.New("unexpected RPC")
 	}), Block: 123, Timestamp: uint64(now.Unix()), Workers: 8}
 	if err := p.EnsurePricesAt(context.Background(), 1, stakeDAOAPIBaseTokens, snapshot); err != nil {

@@ -1,8 +1,9 @@
 # Проверка API-котировок с пределом 60 минут
 
-Политика в `apiFreshness.go` действует только для Ethereum OUSD, VUSD, alUSD и
-USD3 из списка адресов этого файла и источника `defillama_current`.
-Другие токены и контрактные источники сохраняют прежний предел кэша 15 минут.
+Политика в `apiFreshness.go` действует только для Ethereum OUSD, VUSD, alUSD,
+USD3, BOLD, msETH и msUSD из разрешённого списка адресов и источников
+`defillama_current` / `coingecko_current`. Контрактные цены сохраняют прежние
+правила. [Порядок источников и настройка CoinGecko](API_FALLBACK_CHAIN_RU.md).
 
 | Возраст от исходного timestamp | freshnessStatus | Использование |
 |---|---|---|
@@ -59,7 +60,7 @@ USD3 из списка адресов этого файла и источник�
 
 ## Проверки кода
 
-Тесты покрывают все четыре адреса с возрастом 30–45 минут, исходные timestamps,
+Тесты покрывают исходные четыре адреса с возрастом 30–45 минут, исходные timestamps,
 границы 15/60 минут, отсутствие расширения для других токенов/сетей/источников,
 расчёт LP через общий ContractSource с компонентами возрастом 45 и 59 минут,
 истечение LP вместе с компонентом и обход API строгим историческим запросом.
@@ -68,15 +69,6 @@ HTTP/RPC в этих проверках контролируемые; состо
 
 ## Файлы для переноса
 
-Обновить все шесть файлов вместе:
-
-- `internal/service/stakedao/apiFreshness.go` — новый;
-- `internal/service/stakedao/priceCache.go`;
-- `internal/service/stakedao/loadBudgets.go`;
-- `internal/service/stakedao/diagnostics.go`;
-- `internal/service/stakedao/dto/stakeDaoDTO.go`;
-- `internal/service/stakedao/dto/diagnostics.go`.
-
-Тесты и Markdown можно перенести для проверки и документации. Curve, общий
-`prices`, handler и generated Swagger не менялись. Новые поля появляются
-в фактическом JSON существующего endpoint без отдельного маршрута.
+Текущий состав обновления и инструкция проверки — в
+[API_FALLBACK_CHAIN_RU.md](API_FALLBACK_CHAIN_RU.md). Общий пакет prices, Curve,
+маршруты Swagger и миграции этим обновлением не изменяются.

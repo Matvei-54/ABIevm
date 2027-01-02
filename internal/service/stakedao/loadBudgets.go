@@ -128,6 +128,16 @@ func (s *StakeDAOService) resolvePoolPricesWithBudget(ctx context.Context, block
 				}
 				report.EMARoutes = append(report.EMARoutes, check)
 				if info, exists := observations[check.Token]; exists {
+					// An EMA rejection remains visible above, while a successful
+					// API fallback is the actual root route used for valuation.
+					if provider, ok := s.prices.(*stakeDAOPrices); ok {
+						if q, err := provider.GetTokenQuote(ctx, check.Token, s.chainID); err == nil && stakeDAOAPIQuote(prices.TokenKey{ChainID: s.chainID, Address: check.Token}, q) {
+							info.Route, info.Status, info.Reason = q.Source, "available", ""
+							info.Contract, info.Method, info.HTTPStatus, info.RPCCode = common.Address{}, "", 0, 0
+							observations[check.Token] = info
+							continue
+						}
+					}
 					info.Route = stakeDAOEMASource
 					if check.Status != "available" {
 						info.Status, info.Reason = check.Status, check.Reason

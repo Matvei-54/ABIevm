@@ -53,7 +53,7 @@ func priceDiagnostic(token common.Address, quote prices.Quote) dto.PriceDiagnost
 		SourceContract: quote.SourceContract, BlockNumber: quote.BlockNumber,
 		UpdatedAt: quote.UpdatedAt, ValidUntil: quote.ValidUntil, Components: quote.Components,
 	}
-	if quote.Source == stakeDAOAPISource && stakeDAOAPIAddress(token) {
+	if stakeDAOAPIQuote(prices.TokenKey{ChainID: 1, Address: token}, quote) {
 		check := dto.APIPriceCheck{UpdatedAt: &quote.UpdatedAt, ValidUntil: &quote.ValidUntil}
 		annotateAPIFreshness(&check, time.Now())
 		result.AgeSeconds, result.FreshnessStatus, result.MaxAgeSeconds = check.AgeSeconds, check.FreshnessStatus, check.MaxAgeSeconds
@@ -72,10 +72,8 @@ func (s *StakeDAOService) quoteDiagnostic(token common.Address, quote prices.Quo
 			result.ValidityReference = "block_with_current_api"
 		}
 	}
-	if token == boldRouteToken && quote.Source == stakeDAOAPISource {
-		if p, ok := s.prices.(*stakeDAOPrices); ok {
-			result.FetchedAt = p.boldAPIFetchedAt(quote)
-		}
+	if p, ok := s.prices.(*stakeDAOPrices); ok && stakeDAOAPIQuote(prices.TokenKey{ChainID: s.chainID, Address: token}, quote) {
+		result.FetchedAt = p.apiCheck(token, quote).FetchedAt
 	}
 	return result
 }

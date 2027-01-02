@@ -40,6 +40,7 @@ func newEMAFixture(t *testing.T, historical bool) (*stakeDAOPrices, *emaRouteFix
 		now = now.Add(-30 * 24 * time.Hour)
 	}
 	p := newStakeDAOPrices(nil)
+	p.api = nil // These tests isolate EMA validation; provider fallback has its own fixtures.
 	if historical {
 		p = newStakeDAOSnapshotPrices(uint64(now.Unix()))
 	}

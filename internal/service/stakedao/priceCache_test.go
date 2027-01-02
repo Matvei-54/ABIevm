@@ -47,7 +47,6 @@ func TestStakeDAOPriceCacheUsesLlamaOnceAndPreservesOriginalTime(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body))), Header: http.Header{}}, nil
 	})})
 	caller := stakeDAOPriceCaller(func(context.Context, ethereum.CallMsg, *big.Int) ([]byte, error) {
-		t.Error("API-priced root unexpectedly used RPC")
 		return nil, errors.New("unexpected RPC")
 	})
 	snap := prices.Snapshot{Caller: caller, Block: 123, Timestamp: uint64(now.Unix())}
@@ -98,14 +97,14 @@ func TestStakeDAOAPIRejectsStaleFutureNegativeAndWrongNetworkQuotes(t *testing.T
 				body, _ := json.Marshal(map[string]any{"coins": map[string]any{key: map[string]any{"price": price, "timestamp": ts}}})
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(string(body))), Header: http.Header{}}, nil
 			})})
-			p.fetchBasePrices(context.Background(), 1)
+			_, _ = p.fetchAPIPrices(context.Background(), 1, []common.Address{token}, stakeDAOAPIPolicy{now: p.now, allowCurrent: true})
 			if _, err := p.GetTokenPrice(context.Background(), token, 1); !errors.Is(err, prices.ErrPriceUnavailable) {
 				t.Fatal("invalid API quote became available")
 			}
 		})
 	}
 }
-func TestStakeDAOAPIDependencyIsBatchedAcrossConcurrentResolvers(t *testing.T) {
+func TestStakeDAOAPIDependencyIsDeduplicatedAcrossConcurrentResolvers(t *testing.T) {
 	p := newStakeDAOPrices(nil)
 	now := time.Now().Truncate(time.Second)
 	var calls atomic.Int32
@@ -118,7 +117,9 @@ func TestStakeDAOAPIDependencyIsBatchedAcrossConcurrentResolvers(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"coins": coins})
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body))), Header: http.Header{}}, nil
 	})})
-	cycle := &stakeDAOAPICycle{ctx: context.Background(), chainID: 1}
+	cycle := &stakeDAOAPICycle{ctx: context.Background(), chainID: 1, snapshot: prices.Snapshot{Caller: stakeDAOPriceCaller(func(context.Context, ethereum.CallMsg, *big.Int) ([]byte, error) {
+		return nil, errors.New("no onchain source")
+	}), Block: 123, Timestamp: uint64(now.Unix())}}
 	ctx := context.WithValue(context.WithValue(context.Background(), stakeDAOAPICycleKey{}, cycle), stakeDAOAPIFetchKey{}, true)
 	var wg sync.WaitGroup
 	for range 8 {
@@ -134,7 +135,7 @@ func TestStakeDAOAPIDependencyIsBatchedAcrossConcurrentResolvers(t *testing.T) {
 		}
 	}
 	wg.Wait()
-	if calls.Load() != 1 {
+	if calls.Load() != int32(len(stakeDAOAPIBaseTokens)) {
 		t.Fatal("duplicated dependency HTTP requests", calls.Load())
 	}
 }
@@ -149,9 +150,9 @@ func TestStakeDAOAPIStatusAppearsInPriceResolution(t *testing.T) {
 	service := &StakeDAOService{prices: p, chainID: 1, snapshotTime: uint64(now.Unix()), client: &parallelBatchProbe{call: func(context.Context, ethereum.CallMsg, *big.Int) ([]byte, error) {
 		return nil, errors.New("unexpected RPC")
 	}}}
-	// HTTP-priced token needs no contract read.
+	// Contracts fail first; the exact-address HTTP fallback succeeds.
 	report, err := service.resolvePoolPrices(context.Background(), 123, []common.Address{token}, 1, true)
-	if err != nil || report.Available != 1 || len(report.APIPrices) != 4 {
+	if err != nil || report.Available != 1 || len(report.APIPrices) != 1 {
 		t.Fatalf("API evidence absent: %+v %v", report, err)
 	}
 	var found bool

@@ -283,8 +283,8 @@ func (s *StakeDAOService) CalculatePreparedPools(ctx context.Context, network, i
 		if q, priceErr := e.prices.GetTokenQuote(ctx, tasks[i].Token, config.chainID); priceErr == nil {
 			tasks[i].Status, tasks[i].Reason = "available", ""
 			tasks[i].Contract, tasks[i].Method, tasks[i].HTTPStatus, tasks[i].RPCCode = common.Address{}, "", 0, 0
-			if tasks[i].Token == boldRouteToken && q.Source == stakeDAOAPISource {
-				tasks[i].Route = stakeDAOAPISource
+			if stakeDAOAPIQuote(prices.TokenKey{ChainID: config.chainID, Address: tasks[i].Token}, q) {
+				tasks[i].Route = q.Source
 			}
 		}
 	}
@@ -494,7 +494,7 @@ func calculationPriceReport(tasks []dto.StakeDAOCalculationTask, previous, last 
 		for _, check := range report.APIPrices {
 			found := false
 			for i := range r.APIPrices {
-				if r.APIPrices[i].Token == check.Token {
+				if r.APIPrices[i].Token == check.Token && r.APIPrices[i].Source == check.Source {
 					r.APIPrices[i], found = check, true
 					break
 				}

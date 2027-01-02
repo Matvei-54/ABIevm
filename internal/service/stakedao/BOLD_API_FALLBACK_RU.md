@@ -1,20 +1,26 @@
 # Временная API-цена BOLD/USD для текущих расчётов StakeDAO
 
-Реализация: `boldAPI.go`. Используется существующий
-`prices.NewLlamaSource`, общий пакет prices и Curve service не изменялись.
+Реализация: `apiFallback.go`, `coinGecko.go`; `boldAPI.go` сохраняет адаптер
+диагностики. Используется существующий `prices.NewLlamaSource`, общий пакет
+prices и Curve service не изменялись. Полная актуальная инструкция:
+[API_FALLBACK_CHAIN_RU.md](API_FALLBACK_CHAIN_RU.md).
 Первый POST подготовки, общий GET, параметры маршрутов и БД не переписаны.
 
 ## Порядок источников
 
 1. Пригодная котировка из кэша StakeDAO.
 2. Обычный контрактный маршрут BOLD, включая проверки Curve EMA и USD-якоря.
-3. При отказе — один текущий запрос DeFiLlama только для
+3. При отказе — текущий запрос DeFiLlama только для
    `ethereum:0x6440f144b7e50d6a8439336510312d2f54beb01d`.
+4. При отсутствии/устаревании/недопустимости этой цены — CoinGecko по тому же
+   Ethereum-адресу. CoinMarketCap пока не подключён: дополнительное покрытие
+   именно нужных контрактов не подтверждено.
 
 Если котировка уже есть в пригодном кэше, повторный запрос не обращается
 к API/RPC. Если контрактный маршрут успешен, API не запрашивается. В пределах
 одного EnsurePricesAt конкурентные запросы BOLD и зависимых LP разделяют одну
-попытку. BOLD не добавлен в прежний упреждающий HTTP-пакет четырёх токенов.
+попытку. Упреждающего запроса четырёх посторонних токенов больше нет: каждый
+требуемый разрешённый токен проходит цепочку после отказа контрактов.
 
 После успешного API-fallback дорогая дополнительная проверка Uniswap не
 запускается. Если API не дал допустимую цену, исходный контрактный отказ
@@ -36,7 +42,7 @@ API не запрашивается из GetTokenQuote/GetTokenPrice или пр
 Котировка сохраняется в приватном PriceCache StakeDAO:
 
 ```text
-source = defillama_current
+source = defillama_current или coingecko_current
 updatedAt = исходный timestamp API
 fetchedAt = время получения ответа нашим процессом
 validUntil <= updatedAt + 60 минут
@@ -87,12 +93,12 @@ strictPrices=true не запрашивает и не принимает тек�
    ID первого шага, maxPrices=8.
 3. Если ончейн-цена BOLD прошла проверки, её источник останется curve_ema_usd,
    и HTTP-fallback не потребуется. Если она отвергнута, а API пригоден:
-   - `priceResolution.apiPrices[]`: BOLD, source=defillama_current,
+   - `priceResolution.apiPrices[]`: BOLD, source=defillama_current или coingecko_current,
      status=available/cache_hit, onchainReason, updatedAt, fetchedAt,
      validUntil, ageSeconds, freshnessStatus, maxAgeSeconds=3600;
    - `pools[].diagnostics.prices[]`: BOLD с тем же источником и временами,
      blockNumber=0; LP с отдельным контрактным источником и блоком;
-   - `priceTasks[]` BOLD: route=defillama_current;
+   - `priceTasks[]` BOLD: route=defillama_current или coingecko_current;
    - `tvl`, `apr`, `aprStatus` отражают обычную оценку vault.
 4. Повторить второй POST до истечения ID/котировок: источник и время наблюдения
    сохраняются, fetchedAt не обновляется. API может потребоваться снова после
